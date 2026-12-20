@@ -1,0 +1,87 @@
+import type { Config } from 'tailwindcss';
+import forms from '@tailwindcss/forms';
+import containerQueries from '@tailwindcss/container-queries';
+
+// Design tokens copied 1:1 from the Lenses Shama design system.
+const config: Config = {
+  darkMode: 'class',
+  content: ['./app/**/*.{ts,tsx}', './components/**/*.{ts,tsx}', './lib/**/*.{ts,tsx}'],
+  theme: {
+    extend: {
+      colors: {
+        'soft-white': '#FFF9F8',
+        'blush-pink': '#F8DDE5',
+        'dusty-rose': '#E9AFC1',
+        'deep-rose': '#A95D76',
+        charcoal: '#292329',
+        primary: '#8F4860',
+        'on-primary': '#FFFFFF',
+        'primary-container': '#F8DDE5',
+        'on-primary-container': '#3C041D',
+        secondary: '#E9AFC1',
+        'on-secondary': '#292329',
+        surface: '#FFF9F8',
+        'on-surface': '#292329',
+        'surface-container-lowest': '#FFFFFF',
+        'surface-container-low': '#FDF4F6',
+        'surface-container': '#F8DDE5',
+        'surface-container-high': '#F4DDE1',
+        'on-surface-variant': '#645C63',
+        outline: '#E9AFC1',
+        'outline-variant': '#EBDFE7',
+        error: '#BA1A1A',
+        'on-error': '#FFFFFF',
+        success: '#195124',
+        'on-success': '#FFFFFF',
+      },
+      borderRadius: {
+        none: '0px',
+        sm: '2px',
+        DEFAULT: '4px',
+        md: '6px',
+        lg: '8px',
+        full: '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section-sm': '48px',
+        'section-lg': '72px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        display: ['"Playfair"', 'serif'],
+        headline: ['"Playfair"', 'serif'],
+        title: ['"Alata"', 'sans-serif'],
+        body: ['"Alata"', 'sans-serif'],
+        label: ['"Alata"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['68px', { lineHeight: '74px', letterSpacing: '-0.5px', fontWeight: '500' }],
+        'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.25px', fontWeight: '500' }],
+        'headline-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.25px', fontWeight: '500' }],
+        'headline-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '0px', fontWeight: '500' }],
+        'headline-md': ['26px', { lineHeight: '32px', letterSpacing: '0px', fontWeight: '500' }],
+        'headline-sm': ['20px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '500' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'body-lg': ['18px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0.8px', fontWeight: '400' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.6px', fontWeight: '400' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.4px', fontWeight: '400' }],
+      },
+      transitionDuration: { 'state-change': '180ms', 'image-hover': '400ms' },
+      transitionDelay: { 'state-change': '0ms', 'image-hover': '0ms' },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'image-hover': 'cubic-bezier(0.22, 1, 0.36, 1)',
+      },
+    },
+  },
+  plugins: [forms, containerQueries],
+};
+export default config;
