@@ -1,6 +1,7 @@
 /* Seeds the database with the Lenses Shama catalog.
    Usage:  npm run db:seed         (empty database: full seed · otherwise only adds real lenses whose slug is new)
-           npm run db:reset        (wipes everything and seeds again)           */
+           npm run db:reset        (wipes everything and seeds again)
+           tsx scripts/seed.ts --if-empty   (server start on Railway: seeds only a brand-new database) */
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -16,6 +17,11 @@ if (reset) for (const f of [dbFile, dbFile + '-wal', dbFile + '-shm']) if (fs.ex
 const db = getDb();
 const existing = (db.prepare('SELECT COUNT(*) n FROM products').get() as { n: number }).n;
 const fresh = existing === 0; // on a non-empty database only new real lenses are added; nothing is changed or removed
+// --if-empty (used when the server starts): seed a brand-new database only, never touch an existing one.
+if (process.argv.includes('--if-empty') && !fresh) {
+  console.log('Database already has products — seed skipped.');
+  process.exit(0);
+}
 
 const iso = (d: Date) => d.toISOString().slice(0, 19).replace('T', ' ');
 const daysAgo = (n: number, h = 10, m = 0) => {
