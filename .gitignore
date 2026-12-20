@@ -6,3 +6,6 @@ data/*.db*
 *.tsbuildinfo
 next-env.d.ts
 data/uploads/*
+
+# Turso credentials used only to seed the hosted database (npm run db:seed:turso)
+.env.turso

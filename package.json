@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "db:seed": "tsx scripts/seed.ts",
+    "db:seed:turso": "tsx --env-file=.env.turso scripts/seed.ts",
     "db:reset": "tsx scripts/seed.ts --reset",
     "admin:password": "tsx scripts/admin-password.ts"
   },
