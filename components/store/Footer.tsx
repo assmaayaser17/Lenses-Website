@@ -22,7 +22,12 @@ export function CompactFooter({ className = 'mt-12' }: { className?: string }) {
       <div className="max-w-[1280px] mx-auto px-4 md:px-8 py-10 flex flex-col sm:flex-row items-center justify-between gap-4 text-body-sm text-on-surface-variant">
         <p>© 2026 Lenses Shama ({SITE.handle}). Cairo, Egypt.</p>
         <SocialIconRow />
-        <p>Orders confirmed on WhatsApp</p>
+        <p>
+          Orders confirmed on WhatsApp ·{' '}
+          <Link href="/admin/login" className="hover:text-primary underline-offset-2 hover:underline">
+            Admin
+          </Link>
+        </p>
       </div>
     </footer>
   );
@@ -81,7 +86,12 @@ export function FullFooter({ collections }: { collections: { slug: string; name:
         <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-body-sm text-on-surface-variant">
           <p>© 2026 Lenses Shama. All rights reserved.</p>
           <SocialIconRow />
-          <p>Editorial catalog for {SITE.handle}</p>
+          <p>
+            Editorial catalog for {SITE.handle} ·{' '}
+            <Link href="/admin/login" className="hover:text-primary underline-offset-2 hover:underline">
+              Admin
+            </Link>
+          </p>
         </div>
       </div>
     </footer>

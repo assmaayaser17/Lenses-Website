@@ -55,7 +55,7 @@ const productSchema = z.object({
   image: imageUrl,
   images: z.array(imageUrl).max(8),
   collectionId: z.number().int().positive().nullable(),
-  color: z.enum(COLOR_FAMILIES),
+  color: z.union([z.enum(COLOR_FAMILIES), z.literal('')]), // '' = no color (makeup, accessories)
   status: z.enum(PRODUCT_STATUSES),
   bestSeller: z.boolean(),
   lensType: z.string().trim().max(80),

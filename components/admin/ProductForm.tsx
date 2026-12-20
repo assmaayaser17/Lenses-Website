@@ -61,7 +61,7 @@ export function ProductForm({ product, collections, created }: { product: Produc
         image,
         images,
         collectionId: s('collectionId') ? Number(s('collectionId')) : null,
-        color: s('color') as (typeof COLOR_FAMILIES)[number],
+        color: s('color') as (typeof COLOR_FAMILIES)[number] | '',
         status: s('status') as (typeof PRODUCT_STATUSES)[number],
         bestSeller: f.get('bestSeller') === 'on',
         lensType: s('lensType'),
@@ -267,6 +267,7 @@ export function ProductForm({ product, collections, created }: { product: Produc
                   {COLOR_FAMILIES.map((c) => (
                     <option key={c}>{c}</option>
                   ))}
+                  <option value="">None (makeup / accessories)</option>
                 </select>
               </label>
             </section>
