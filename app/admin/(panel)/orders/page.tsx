@@ -3,8 +3,8 @@ import { AdminTopbar } from '@/components/admin/AdminTopbar';
 import { fmtEGP } from '@/lib/config';
 import { formatWhen, listOrders } from '@/lib/queries';
 
-export default function OrdersPage() {
-  const orders = listOrders();
+export default async function OrdersPage() {
+  const orders = await listOrders();
   return (
     <>
       <AdminTopbar title="Orders" crumbs={[{ label: 'Dashboard', href: '/admin' }, { label: 'Orders' }]} />

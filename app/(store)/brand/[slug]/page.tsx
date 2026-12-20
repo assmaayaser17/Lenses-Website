@@ -9,13 +9,13 @@ import { getBrandCatalog } from '@/lib/queries';
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
-  const b = getBrandCatalog(slug);
+  const b = await getBrandCatalog(slug);
   return { title: b ? `${b.name} — Lenses Shama` : 'Brand not found' };
 }
 
 export default async function BrandPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const brand = getBrandCatalog(slug);
+  const brand = await getBrandCatalog(slug);
   if (!brand) notFound();
   const colors = brand.products.reduce((n, p) => n + p.variants.length, 0);
   const prices = [...new Set(brand.products.map((p) => p.price))];

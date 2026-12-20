@@ -8,16 +8,16 @@ const body = z.object({ ids: z.array(z.number().int()).max(60) });
 export async function POST(req: Request) {
   const parsed = body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: 'Bad request' }, { status: 400 });
-  const db = getDb();
+  const db = await getDb();
   const out: Record<number, unknown> = {};
   for (const id of parsed.data.ids) {
-    const r = db
+    const r = await db
       .prepare(
         `SELECT v.id, v.stock, v.available, s.name AS shade, s.image AS shade_image,
                 p.id AS product_id, p.slug, p.name, p.brand, p.price, p.status
          FROM variants v JOIN shades s ON s.id = v.shade_id JOIN products p ON p.id = v.product_id WHERE v.id = ?`,
       )
-      .get(id) as Record<string, string | number> | undefined;
+      .get<Record<string, string | number>>(id);
     if (!r || r.status === 'Draft') continue;
     out[id] = {
       variantId: r.id,

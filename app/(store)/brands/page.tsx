@@ -6,8 +6,8 @@ import { listBrandSummaries } from '@/lib/queries';
 
 export const metadata: Metadata = { title: 'Shop by Brand — Lenses Shama' };
 
-export default function BrandsPage() {
-  const brands = listBrandSummaries();
+export default async function BrandsPage() {
+  const brands = await listBrandSummaries();
   return (
     <>
       <main className="flex-1 w-full max-w-[1280px] mx-auto px-4 md:px-8 py-10 md:py-14">

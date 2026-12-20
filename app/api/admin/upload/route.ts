@@ -8,7 +8,7 @@ export async function POST(req: Request) {
   const file = form?.get('file');
   if (!(file instanceof File)) return NextResponse.json({ error: 'No file' }, { status: 400 });
   if (file.size > MAX_UPLOAD) return NextResponse.json({ error: 'Image is larger than 6 MB' }, { status: 413 });
-  const url = saveImage(Buffer.from(await file.arrayBuffer()));
+  const url = await saveImage(Buffer.from(await file.arrayBuffer()));
   if (!url) return NextResponse.json({ error: 'Please upload a JPG, PNG or WebP image' }, { status: 415 });
   return NextResponse.json({ url });
 }

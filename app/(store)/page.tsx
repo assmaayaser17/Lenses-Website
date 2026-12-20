@@ -24,10 +24,10 @@ function pickShowcase(lenses: Card[], colors: string[], skip: Set<string>, n: nu
   return out;
 }
 
-export default function HomePage() {
-  const collections = listActiveCollections();
-  const all = listStoreProducts();
-  const bestSellers = listBestSellers(4);
+export default async function HomePage() {
+  const collections = await listActiveCollections();
+  const all = await listStoreProducts();
+  const bestSellers = await listBestSellers(4);
   const lenses = all.filter((p) => isLensBrand(p.brand));
   const families = colorStats(lenses);
   const byCount = [...families].sort((a, b) => b.count - a.count).map((f) => f.name);

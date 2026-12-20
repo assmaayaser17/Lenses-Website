@@ -12,7 +12,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: issue.message, field: String(issue.path[0] ?? '') }, { status: 400 });
   }
   try {
-    const order = createOrder(parsed.data);
+    const order = await createOrder(parsed.data);
     return NextResponse.json({ ok: true, ...order });
   } catch (e) {
     if (e instanceof OrderError) return NextResponse.json({ error: e.message }, { status: 409 });

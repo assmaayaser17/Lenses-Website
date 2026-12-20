@@ -9,13 +9,15 @@ import path from 'node:path';
 import { getDb } from '../lib/db';
 import { IMG } from '../lib/images';
 
+async function main() {
 const reset = process.argv.includes('--reset');
 const demo = process.argv.includes('--demo'); // also load the sample catalog from the design
 const dbFile = process.env.DATABASE_PATH || path.join(process.cwd(), 'data', 'shama.db');
+if (reset && process.env.TURSO_DATABASE_URL) throw new Error('--reset only works on the local database file, not on Turso.');
 if (reset) for (const f of [dbFile, dbFile + '-wal', dbFile + '-shm']) if (fs.existsSync(f)) fs.rmSync(f);
 
-const db = getDb();
-const existing = (db.prepare('SELECT COUNT(*) n FROM products').get() as { n: number }).n;
+const db = await getDb();
+const existing = ((await db.prepare('SELECT COUNT(*) n FROM products').get<{ n: number }>()) as { n: number }).n;
 const fresh = existing === 0; // on a non-empty database only new real lenses are added; nothing is changed or removed
 // --if-empty (used when the server starts): seed a brand-new database only, never touch an existing one.
 if (process.argv.includes('--if-empty') && !fresh) {
@@ -335,20 +337,20 @@ const SPEC = {
   powers: 'Plano (0.00) — verify availability before ordering',
 };
 
-const seed = db.transaction(() => {
+await db.transaction(async (db) => {
   const colId: Record<string, number> = {};
   for (const c of collections) {
-    colId[c.slug] = Number(
-      db.prepare('INSERT INTO collections (slug, name, description, image, active) VALUES (?,?,?,?,1)').run(c.slug, c.name, c.description, c.image).lastInsertRowid,
-    );
+    colId[c.slug] = (
+      await db.prepare('INSERT INTO collections (slug, name, description, image, active) VALUES (?,?,?,?,1)').run(c.slug, c.name, c.description, c.image)
+    ).lastInsertRowid;
   }
   const shadeId: Record<string, number> = {};
   for (const [name, s] of Object.entries(shades)) {
-    shadeId[name] = Number(db.prepare('INSERT INTO shades (name, description, image, active) VALUES (?,?,?,1)').run(name, s.description, s.image).lastInsertRowid);
+    shadeId[name] = (await db.prepare('INSERT INTO shades (name, description, image, active) VALUES (?,?,?,1)').run(name, s.description, s.image)).lastInsertRowid;
   }
   for (const p of products) {
-    const pid = Number(
-      db
+    const pid = (
+      await db
         .prepare(
           `INSERT INTO products (slug, sku, name, brand, short_desc, description, price, orig_price, image, collection_id, color, status, best_seller, sort,
              lens_type, material, water_content, diameter, base_curve, duration, powers, last_change, created_at, updated_at)
@@ -359,52 +361,54 @@ const seed = db.transaction(() => {
           slug: p.slug, sku: p.sku, name: p.name, brand: p.brand, short: p.short, desc: p.desc, price: p.price, orig: p.orig ?? null,
           image: p.image, collection_id: colId[p.collection], color: p.color, status: p.status ?? 'Active', best: p.best ? 1 : 0, sort: p.sort,
           ...SPEC, change: p.change ?? '', created: p.created, updated: p.updated ?? p.created,
-        }).lastInsertRowid,
-    );
-    (p.extra ?? []).forEach((url, i) => db.prepare('INSERT INTO product_images (product_id, url, sort) VALUES (?,?,?)').run(pid, url, i));
+        })
+    ).lastInsertRowid;
+    const extra = p.extra ?? [];
+    for (let i = 0; i < extra.length; i++) await db.prepare('INSERT INTO product_images (product_id, url, sort) VALUES (?,?,?)').run(pid, extra[i], i);
     for (const [shade, sku, stock, available] of p.variants) {
-      db.prepare('INSERT INTO variants (product_id, shade_id, sku, stock, available) VALUES (?,?,?,?,?)').run(pid, shadeId[shade], sku, stock, available === false ? 0 : 1);
+      await db.prepare('INSERT INTO variants (product_id, shade_id, sku, stock, available) VALUES (?,?,?,?,?)').run(pid, shadeId[shade], sku, stock, available === false ? 0 : 1);
     }
   }
 });
-seed();
 
 const added: Real[] = [];
-db.transaction(() => {
-  let sort = (db.prepare('SELECT COALESCE(MAX(sort),0) m FROM products').get() as { m: number }).m;
+await db.transaction(async (db) => {
+  let sort = ((await db.prepare('SELECT COALESCE(MAX(sort),0) m FROM products').get<{ m: number }>()) as { m: number }).m;
   const has = db.prepare('SELECT 1 FROM products WHERE slug = ?');
   for (const p of realProducts) {
-    if (has.get(p.slug)) continue;
+    if (await has.get(p.slug)) continue;
     added.push(p);
     const UL = p.dir;
     // Shade names are unique across brands; "Breeze Gray" exists in two brands, so the later one gets "(Brand)".
     const shadeTaken = db.prepare('SELECT 1 FROM shades WHERE name = ?');
-    const shadeIds = p.colors.map((c) =>
-      Number(
-        db
-          .prepare('INSERT INTO shades (name, description, image, active) VALUES (?,?,?,1)')
-          .run(shadeTaken.get(c.shade) ? `${c.shade} (${p.brand})` : c.shade, '', `${UL}/${c.file}.jpg`).lastInsertRowid,
-      ),
-    );
+    const shadeIds: number[] = [];
+    for (const c of p.colors)
+      shadeIds.push(
+        (
+          await db
+            .prepare('INSERT INTO shades (name, description, image, active) VALUES (?,?,?,1)')
+            .run((await shadeTaken.get(c.shade)) ? `${c.shade} (${p.brand})` : c.shade, '', `${UL}/${c.file}.jpg`)
+        ).lastInsertRowid,
+      );
     const bits = [p.diameter && `Dia ${p.diameter.replace(/\s*mm$/i, '')}`, p.vision, p.effect].filter(Boolean).join(' · ');
-    const pid = Number(
-      db
+    const pid = (
+      await db
         .prepare(
           `INSERT INTO products (slug, sku, name, brand, short_desc, description, price, image, color, status, best_seller, sort,
              diameter, vision, effect, duration, last_change)
            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'Product created')`,
         )
         .run(p.slug, p.sku, p.name, p.brand, p.desc ? "What's in the box: " + p.desc.split('\n').join(', ') : p.about ?? bits, p.desc ?? p.about ?? bits, p.price, `${UL}/${p.colors[0].file}.jpg`, p.color, p.draft ? 'Draft' : 'Active', p.best ? 1 : 0, ++sort, p.diameter, p.vision, p.effect, p.duration)
-        .lastInsertRowid,
-    );
-    p.colors.forEach((c, i) => {
+    ).lastInsertRowid;
+    for (let i = 0; i < p.colors.length; i++) {
+      const c = p.colors[i];
       // Second photo only when the file exists (some lenses have a single photo).
       if (fs.existsSync(path.join(process.cwd(), 'public', UL, `${c.file}-2.jpg`)))
-        db.prepare('INSERT INTO product_images (product_id, url, sort) VALUES (?,?,?)').run(pid, `${UL}/${c.file}-2.jpg`, i);
-      db.prepare('INSERT INTO variants (product_id, shade_id, sku, stock, available) VALUES (?,?,?,?,1)').run(pid, shadeIds[i], c.sku, c.stock);
-    });
+        await db.prepare('INSERT INTO product_images (product_id, url, sort) VALUES (?,?,?)').run(pid, `${UL}/${c.file}-2.jpg`, i);
+      await db.prepare('INSERT INTO variants (product_id, shade_id, sku, stock, available) VALUES (?,?,?,?,1)').run(pid, shadeIds[i], c.sku, c.stock);
+    }
   }
-})();
+});
 
 /* ------------------------------------------------------------------ admin */
 const email = (process.env.ADMIN_EMAIL || 'admin@lensesshama.eg').toLowerCase();
@@ -417,10 +421,16 @@ if (!fresh) {
   console.log('  (existing products, orders and admins were left untouched)\n');
   process.exit(0);
 }
-db.prepare('INSERT INTO admins (email, name, password_hash) VALUES (?,?,?)').run(email, 'Shama Shabana', bcrypt.hashSync(password, 12));
+await db.prepare('INSERT INTO admins (email, name, password_hash) VALUES (?,?,?)').run(email, 'Shama Shabana', bcrypt.hashSync(password, 12));
 
 console.log('\n✔ Lenses Shama database seeded');
 console.log(`   ${byBrand(added)} lenses${demo ? ` + ${products.length} demo products` : ""}`);
 console.log('\n  Admin login  →  /admin/login');
 console.log(`  Email:    ${email}`);
 console.log(`  Password: ${password}${generated ? '   (generated — save it, or run: npm run admin:password -- <email> <new-password>)' : ''}\n`);
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

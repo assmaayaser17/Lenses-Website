@@ -24,9 +24,10 @@ export async function login(_prev: LoginState, form: FormData): Promise<LoginSta
   if (!rateLimit(`login:${ip}`, 8, 10 * 60_000) || !rateLimit(`login:${parsed.data.email}`, 6, 10 * 60_000))
     return { error: 'Too many attempts. Please wait a few minutes and try again.', email: parsed.data.email };
 
-  const row = getDb().prepare('SELECT id, email, name, password_hash FROM admins WHERE email = ?').get(parsed.data.email) as
-    | { id: number; email: string; name: string; password_hash: string }
-    | undefined;
+  const db = await getDb();
+  const row = await db
+    .prepare('SELECT id, email, name, password_hash FROM admins WHERE email = ?')
+    .get<{ id: number; email: string; name: string; password_hash: string }>(parsed.data.email);
   const ok = await bcrypt.compare(parsed.data.password, row?.password_hash ?? DUMMY);
   if (!row || !ok) return { error: 'Incorrect e-mail or password.', email: parsed.data.email };
 

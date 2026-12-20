@@ -19,8 +19,13 @@ function secret(): Uint8Array {
       s = fs.readFileSync(file, 'utf8').trim();
     } catch {
       s = crypto.randomBytes(32).toString('hex');
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(file, s, { mode: 0o600 });
+      try {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, s, { mode: 0o600 });
+      } catch {
+        // Read-only hosts (Vercel): the secret must come from the environment.
+        throw new Error('AUTH_SECRET is not set. Add it to the environment variables (e.g. Vercel → Settings → Environment Variables).');
+      }
     }
   }
   cachedSecret = new TextEncoder().encode(s);

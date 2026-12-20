@@ -8,7 +8,7 @@ import { getProductById } from '@/lib/queries';
 
 export default async function AdminProductDetails({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const p = getProductById(Number(id));
+  const p = await getProductById(Number(id));
   if (!p) notFound();
   const thumbs = [...p.variants.map((v) => ({ src: v.image, alt: v.shadeName })), ...p.images.map((i) => ({ src: i.url, alt: 'Additional image' }))].slice(0, 6);
 

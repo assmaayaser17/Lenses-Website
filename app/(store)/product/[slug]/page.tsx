@@ -10,7 +10,7 @@ import { slugify } from '@/lib/slug';
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
-  const p = getStoreProductBySlug(slug);
+  const p = await getStoreProductBySlug(slug);
   if (!p) return { title: 'Product not found — Lenses Shama' };
   return { title: `${p.name} — Lenses Shama`, description: p.shortDesc || p.description, openGraph: { images: [p.image] } };
 }
@@ -18,9 +18,9 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 export default async function ProductPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ shade?: string }> }) {
   const { slug } = await params;
   const { shade } = await searchParams;
-  const product = getStoreProductBySlug(slug);
+  const product = await getStoreProductBySlug(slug);
   if (!product) notFound();
-  const related = listRelated(product, 4);
+  const related = await listRelated(product, 4);
   const brandHref = product.brand ? `/shop?brand=${slugify(product.brand)}` : '/shop';
 
   return (

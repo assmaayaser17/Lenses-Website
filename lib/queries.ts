@@ -150,35 +150,36 @@ function mapCard(r: Row): ProductCard {
 export { isPurchasable } from './product-utils';
 
 /* ------------------------------------------------------------- storefront */
-export function listStoreProducts(): ProductCard[] {
-  const rows = getDb()
-    .prepare(`${PRODUCT_SELECT} WHERE p.status != 'Draft' ORDER BY p.sort, p.id`)
-    .all() as Row[];
+export async function listStoreProducts(): Promise<ProductCard[]> {
+  const db = await getDb();
+  const rows = await db.prepare(`${PRODUCT_SELECT} WHERE p.status != 'Draft' ORDER BY p.sort, p.id`).all();
   return rows.map(mapCard);
 }
 
-export function listBestSellers(limit = 4): ProductCard[] {
-  const rows = getDb()
-    .prepare(`${PRODUCT_SELECT} WHERE p.status != 'Draft' AND p.best_seller = 1 ORDER BY p.id LIMIT ?`)
-    .all(limit) as Row[];
+export async function listBestSellers(limit = 4): Promise<ProductCard[]> {
+  const db = await getDb();
+  const rows = await db.prepare(`${PRODUCT_SELECT} WHERE p.status != 'Draft' AND p.best_seller = 1 ORDER BY p.id LIMIT ?`).all(limit);
   return rows.map(mapCard);
 }
 
-export function getStoreProductBySlug(slug: string): ProductDetail | null {
-  const r = getDb().prepare(`${PRODUCT_SELECT} WHERE p.slug = ? AND p.status != 'Draft'`).get(slug) as Row | undefined;
+export async function getStoreProductBySlug(slug: string): Promise<ProductDetail | null> {
+  const db = await getDb();
+  const r = await db.prepare(`${PRODUCT_SELECT} WHERE p.slug = ? AND p.status != 'Draft'`).get(slug);
   return r ? withDetail(r) : null;
 }
 
-export function getProductById(id: number): ProductDetail | null {
-  const r = getDb().prepare(`${PRODUCT_SELECT} WHERE p.id = ?`).get(id) as Row | undefined;
+export async function getProductById(id: number): Promise<ProductDetail | null> {
+  const db = await getDb();
+  const r = await db.prepare(`${PRODUCT_SELECT} WHERE p.id = ?`).get(id);
   return r ? withDetail(r) : null;
 }
 
-function withDetail(r: Row): ProductDetail {
-  const db = getDb();
-  const images = db
-    .prepare('SELECT id, url FROM product_images WHERE product_id = ? ORDER BY sort, id')
-    .all(r.id) as { id: number; url: string }[];
+async function withDetail(r: Row): Promise<ProductDetail> {
+  const db = await getDb();
+  const [images, variants] = await Promise.all([
+    db.prepare('SELECT id, url FROM product_images WHERE product_id = ? ORDER BY sort, id').all<{ id: number; url: string }>(r.id),
+    listVariants(r.id),
+  ]);
   return {
     ...mapCard(r),
     shortDesc: r.short_desc,
@@ -193,30 +194,31 @@ function withDetail(r: Row): ProductDetail {
     vision: r.vision ?? '',
     effect: r.effect ?? '',
     images,
-    variants: listVariants(r.id),
+    variants,
   };
 }
 
-export function listRelated(p: { id: number; collectionId: number | null; brand: string }, limit = 4): ProductCard[] {
-  const all = listStoreProducts().filter((x) => x.id !== p.id);
+export async function listRelated(p: { id: number; collectionId: number | null; brand: string }, limit = 4): Promise<ProductCard[]> {
+  const all = (await listStoreProducts()).filter((x) => x.id !== p.id);
   // Makeup / accessories: show the rest of their own section first.
   const same = all.filter((x) => (p.collectionId && x.collectionId === p.collectionId) || (!isLensBrand(p.brand) && x.brand === p.brand));
   const rest = all.filter((x) => !same.includes(x)).sort((a, b) => Number(b.bestSeller) - Number(a.bestSeller));
   return [...same, ...rest].slice(0, limit);
 }
 
-export function listActiveCollections(): Collection[] {
-  return listCollections().filter((c) => c.active);
+export async function listActiveCollections(): Promise<Collection[]> {
+  return (await listCollections()).filter((c) => c.active);
 }
 
 /* ------------------------------------------------------------ collections */
-export function listCollections(): Collection[] {
-  const rows = getDb()
+export async function listCollections(): Promise<Collection[]> {
+  const db = await getDb();
+  const rows = await db
     .prepare(
       `SELECT c.*, (SELECT COUNT(*) FROM products p WHERE p.collection_id = c.id) AS product_count
        FROM collections c ORDER BY c.id`,
     )
-    .all() as Row[];
+    .all();
   return rows.map((r) => ({
     id: r.id,
     slug: r.slug,
@@ -228,17 +230,20 @@ export function listCollections(): Collection[] {
   }));
 }
 
-export function getCollectionProductIds(collectionId: number): number[] {
-  return (getDb().prepare('SELECT id FROM products WHERE collection_id = ?').all(collectionId) as Row[]).map((r) => r.id);
+export async function getCollectionProductIds(collectionId: number): Promise<number[]> {
+  const db = await getDb();
+  return (await db.prepare('SELECT id FROM products WHERE collection_id = ?').all(collectionId)).map((r) => r.id);
 }
 
 /* ----------------------------------------------------------------- shades */
-export function listShades(): Shade[] {
-  const db = getDb();
-  const rows = db.prepare('SELECT * FROM shades ORDER BY id').all() as Row[];
-  const assigned = db
-    .prepare(`SELECT v.shade_id, p.name, (v.available = 1 AND v.stock > 0) AS sellable FROM variants v JOIN products p ON p.id = v.product_id ORDER BY p.id`)
-    .all() as Row[];
+export async function listShades(): Promise<Shade[]> {
+  const db = await getDb();
+  const [rows, assigned] = await Promise.all([
+    db.prepare('SELECT * FROM shades ORDER BY id').all(),
+    db
+      .prepare(`SELECT v.shade_id, p.name, (v.available = 1 AND v.stock > 0) AS sellable FROM variants v JOIN products p ON p.id = v.product_id ORDER BY p.id`)
+      .all(),
+  ]);
   return rows.map((r) => ({
     id: r.id,
     name: r.name,
@@ -250,14 +255,15 @@ export function listShades(): Shade[] {
   }));
 }
 
-export function listVariants(productId: number): Variant[] {
-  const rows = getDb()
+export async function listVariants(productId: number): Promise<Variant[]> {
+  const db = await getDb();
+  const rows = await db
     .prepare(
       `SELECT v.*, s.name AS shade_name, s.description AS shade_desc, s.image AS shade_image
        FROM variants v JOIN shades s ON s.id = v.shade_id
        WHERE v.product_id = ? ORDER BY v.id`,
     )
-    .all(productId) as Row[];
+    .all(productId);
   return rows.map((r) => ({
     id: r.id,
     productId: r.product_id,
@@ -272,48 +278,57 @@ export function listVariants(productId: number): Variant[] {
 }
 
 /* ------------------------------------------------------------------ admin */
-export function listAdminProducts(): ProductCard[] {
-  return (getDb().prepare(`${PRODUCT_SELECT} ORDER BY p.id`).all() as Row[]).map(mapCard);
+export async function listAdminProducts(): Promise<ProductCard[]> {
+  const db = await getDb();
+  return (await db.prepare(`${PRODUCT_SELECT} ORDER BY p.id`).all()).map(mapCard);
 }
 
-export function getAdminStats() {
-  const db = getDb();
-  const n = (sql: string) => (db.prepare(sql).get() as { n: number }).n;
+export async function getAdminStats() {
+  const db = await getDb();
+  const n = async (sql: string) => ((await db.prepare(sql).get<{ n: number }>()) as { n: number }).n;
+  const [products, activeProducts, collections, names, shades, outOfStockVariants, pendingOrders, orders] = await Promise.all([
+    n('SELECT COUNT(*) n FROM products'),
+    n("SELECT COUNT(*) n FROM products WHERE status = 'Active'"),
+    n('SELECT COUNT(*) n FROM collections'),
+    db.prepare('SELECT name FROM collections ORDER BY id').all(),
+    n('SELECT COUNT(*) n FROM shades'),
+    n('SELECT COUNT(*) n FROM variants v WHERE NOT (v.available = 1 AND v.stock > 0)'),
+    n("SELECT COUNT(*) n FROM orders WHERE status = 'Pending'"),
+    n('SELECT COUNT(*) n FROM orders'),
+  ]);
   return {
-    products: n('SELECT COUNT(*) n FROM products'),
-    activeProducts: n("SELECT COUNT(*) n FROM products WHERE status = 'Active'"),
-    collections: n('SELECT COUNT(*) n FROM collections'),
-    collectionNames: (db.prepare('SELECT name FROM collections ORDER BY id').all() as Row[]).map((r) =>
-      String(r.name).replace(/ Collection$/, ''),
-    ),
-    shades: n('SELECT COUNT(*) n FROM shades'),
-    outOfStockVariants: n('SELECT COUNT(*) n FROM variants v WHERE NOT (v.available = 1 AND v.stock > 0)'),
-    pendingOrders: n("SELECT COUNT(*) n FROM orders WHERE status = 'Pending'"),
-    orders: n('SELECT COUNT(*) n FROM orders'),
+    products,
+    activeProducts,
+    collections,
+    collectionNames: names.map((r) => String(r.name).replace(/ Collection$/, '')),
+    shades,
+    outOfStockVariants,
+    pendingOrders,
+    orders,
   };
 }
 
-export function listRecentlyAdded(limit = 3): ProductCard[] {
-  return (getDb().prepare(`${PRODUCT_SELECT} ORDER BY p.created_at DESC, p.id DESC LIMIT ?`).all(limit) as Row[]).map(mapCard);
+export async function listRecentlyAdded(limit = 3): Promise<ProductCard[]> {
+  const db = await getDb();
+  return (await db.prepare(`${PRODUCT_SELECT} ORDER BY p.created_at DESC, p.id DESC LIMIT ?`).all(limit)).map(mapCard);
 }
 
-export function listRecentlyUpdated(limit = 3): (ProductCard & { variantsOut: number })[] {
-  const rows = getDb()
-    .prepare(
-      `SELECT * FROM (${PRODUCT_SELECT} ORDER BY p.updated_at DESC, p.id DESC LIMIT ?)`,
-    )
-    .all(limit) as Row[];
-  const db = getDb();
-  return rows.map((r) => ({
-    ...mapCard(r),
-    variantsOut: (db
-      .prepare('SELECT COUNT(*) n FROM variants v WHERE v.product_id = ? AND NOT (v.available = 1 AND v.stock > 0)')
-      .get(r.id) as { n: number }).n,
-  }));
+export async function listRecentlyUpdated(limit = 3): Promise<(ProductCard & { variantsOut: number })[]> {
+  const db = await getDb();
+  const rows = await db.prepare(`SELECT * FROM (${PRODUCT_SELECT} ORDER BY p.updated_at DESC, p.id DESC LIMIT ?)`).all(limit);
+  return Promise.all(
+    rows.map(async (r) => ({
+      ...mapCard(r),
+      variantsOut: ((await db
+        .prepare('SELECT COUNT(*) n FROM variants v WHERE v.product_id = ? AND NOT (v.available = 1 AND v.stock > 0)')
+        .get<{ n: number }>(r.id)) as { n: number }).n,
+    })),
+  );
 }
 
-export function listBrands(): string[] {
-  const brands = (getDb().prepare("SELECT DISTINCT brand FROM products WHERE brand != '' AND status != 'Draft' ORDER BY brand").all() as Row[]).map(
+export async function listBrands(): Promise<string[]> {
+  const db = await getDb();
+  const brands = (await db.prepare("SELECT DISTINCT brand FROM products WHERE brand != '' AND status != 'Draft' ORDER BY brand").all()).map(
     (r) => r.brand as string,
   );
   // Lens brands first, then Makeup, then Accessories.
@@ -323,9 +338,9 @@ export function listBrands(): string[] {
 /* ----------------------------------------------------------------- brands */
 export type BrandSummary = { name: string; slug: string; image: string; lensCount: number; colorCount: number; minPrice: number };
 
-export function listBrandSummaries(): BrandSummary[] {
+export async function listBrandSummaries(): Promise<BrandSummary[]> {
   const byBrand = new Map<string, ProductCard[]>();
-  for (const p of listStoreProducts()) {
+  for (const p of await listStoreProducts()) {
     if (!p.brand || !isLensBrand(p.brand)) continue;
     byBrand.set(p.brand, [...(byBrand.get(p.brand) ?? []), p]);
   }
@@ -342,34 +357,35 @@ export function listBrandSummaries(): BrandSummary[] {
 }
 
 /** Every lens of a brand with all of its colors (variants), for the brand page. */
-export function getBrandCatalog(slug: string): { name: string; slug: string; products: ProductDetail[] } | null {
-  const list = listStoreProducts().filter((p) => p.brand && slugify(p.brand) === slug);
+export async function getBrandCatalog(slug: string): Promise<{ name: string; slug: string; products: ProductDetail[] } | null> {
+  const list = (await listStoreProducts()).filter((p) => p.brand && slugify(p.brand) === slug);
   if (!list.length) return null;
-  const products = list.map((p) => getProductById(p.id)).filter((p): p is ProductDetail => !!p);
+  const products = (await Promise.all(list.map((p) => getProductById(p.id)))).filter((p): p is ProductDetail => !!p);
   return { name: list[0].brand, slug, products };
 }
 
 /* ----------------------------------------------------------------- orders */
-export function listOrders(): OrderRow[] {
-  const rows = getDb()
+export async function listOrders(): Promise<OrderRow[]> {
+  const db = await getDb();
+  const rows = await db
     .prepare(
       `SELECT o.*, (SELECT COALESCE(SUM(qty),0) FROM order_items i WHERE i.order_id = o.id) AS item_count
        FROM orders o ORDER BY o.id DESC`,
     )
-    .all() as Row[];
+    .all();
   return rows.map(mapOrder);
 }
 
-export function getOrder(id: number): (OrderRow & { items: OrderItemRow[] }) | null {
-  const db = getDb();
-  const r = db
+export async function getOrder(id: number): Promise<(OrderRow & { items: OrderItemRow[] }) | null> {
+  const db = await getDb();
+  const r = await db
     .prepare(
       `SELECT o.*, (SELECT COALESCE(SUM(qty),0) FROM order_items i WHERE i.order_id = o.id) AS item_count
        FROM orders o WHERE o.id = ?`,
     )
-    .get(id) as Row | undefined;
+    .get(id);
   if (!r) return null;
-  const items = db.prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY id').all(id) as OrderItemRow[];
+  const items = await db.prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY id').all<OrderItemRow>(id);
   return { ...mapOrder(r), items };
 }
 

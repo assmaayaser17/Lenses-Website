@@ -4,10 +4,10 @@ import { Icon } from '@/components/ui/Icon';
 import { fmtEGP } from '@/lib/config';
 import { formatWhen, getAdminStats, listRecentlyAdded, listRecentlyUpdated } from '@/lib/queries';
 
-export default function AdminOverview() {
-  const s = getAdminStats();
-  const added = listRecentlyAdded(3);
-  const updated = listRecentlyUpdated(3);
+export default async function AdminOverview() {
+  const s = await getAdminStats();
+  const added = await listRecentlyAdded(3);
+  const updated = await listRecentlyUpdated(3);
 
   return (
     <>

@@ -10,14 +10,14 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
   const sp = await searchParams;
   const params = Object.fromEntries(Object.entries(sp).map(([k, v]) => [k, Array.isArray(v) ? v.join(',') : v ?? '']));
   const collection = params.collection;
-  const collections = listActiveCollections().map((c) => ({ slug: c.slug, name: c.name }));
+  const collections = (await listActiveCollections()).map((c) => ({ slug: c.slug, name: c.name }));
   const wanted = (collection ?? '').toLowerCase();
   const initial = collections.find((c) => c.slug === wanted)?.slug ?? 'All';
 
   return (
     <>
       <Suspense fallback={<main className="flex-1" />}>
-        <ShopCatalog products={listStoreProducts()} brands={listBrands()} collections={collections} initialCollection={initial} params={params} />
+        <ShopCatalog products={await listStoreProducts()} brands={await listBrands()} collections={collections} initialCollection={initial} params={params} />
       </Suspense>
       <CompactFooter />
     </>

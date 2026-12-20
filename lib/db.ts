@@ -1,7 +1,11 @@
-import Database from 'better-sqlite3';
+import { createClient, type Client, type InArgs, type InValue, type ResultSet, type Transaction } from '@libsql/client';
 import fs from 'node:fs';
 import path from 'node:path';
 
+/* The database is SQLite either way:
+   - TURSO_DATABASE_URL set (Vercel / production): a hosted Turso (libSQL) database.
+   - otherwise (local dev): the file data/shama.db (or DATABASE_PATH).        */
+const REMOTE_URL = process.env.TURSO_DATABASE_URL;
 const DB_PATH = process.env.DATABASE_PATH || path.join(process.cwd(), 'data', 'shama.db');
 
 const SCHEMA = `
@@ -106,24 +110,90 @@ CREATE INDEX IF NOT EXISTS idx_products_collection ON products(collection_id);
 CREATE INDEX IF NOT EXISTS idx_variants_product ON variants(product_id);
 CREATE INDEX IF NOT EXISTS idx_variants_shade ON variants(shade_id);
 CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items(order_id);
+CREATE TABLE IF NOT EXISTS uploads (
+  name TEXT PRIMARY KEY,
+  mime TEXT NOT NULL,
+  data BLOB NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 `;
 
-const g = globalThis as unknown as { __shamaDb?: Database.Database };
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Row = Record<string, any>;
+type Executor = Pick<Client, 'execute'> | Transaction;
 
-function open(): Database.Database {
-  fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
-  const db = new Database(DB_PATH);
-  db.pragma('journal_mode = WAL');
-  db.pragma('foreign_keys = ON');
-  db.exec(SCHEMA);
-  // lightweight migrations for databases created before a column existed
-  const cols = (db.prepare('PRAGMA table_info(products)').all() as { name: string }[]).map((c) => c.name);
-  for (const c of ['vision', 'effect']) if (!cols.includes(c)) db.exec(`ALTER TABLE products ADD COLUMN ${c} TEXT NOT NULL DEFAULT ''`);
-  return db;
+/** better-sqlite3-style statements (`.get / .all / .run`), but async. */
+export type Statement = {
+  get<T = Row>(...args: unknown[]): Promise<T | undefined>;
+  all<T = Row>(...args: unknown[]): Promise<T[]>;
+  run(...args: unknown[]): Promise<{ changes: number; lastInsertRowid: number }>;
+};
+export type Db = {
+  prepare(sql: string): Statement;
+  /** Runs fn inside a write transaction (committed on success, rolled back on error). */
+  transaction<T>(fn: (tx: Db) => Promise<T>): Promise<T>;
+};
+
+/** One plain object argument = named parameters (@name); otherwise positional (?). */
+function toArgs(args: unknown[]): InArgs {
+  const a = args[0];
+  if (args.length === 1 && a && typeof a === 'object' && !Array.isArray(a) && !(a instanceof Uint8Array) && !(a instanceof ArrayBuffer))
+    return a as Record<string, InValue>;
+  return args as InValue[];
 }
 
-export function getDb(): Database.Database {
-  if (!g.__shamaDb) g.__shamaDb = open();
+const plain = (rs: ResultSet): Row[] => rs.rows.map((r) => Object.fromEntries(rs.columns.map((c, i) => [c, r[i]])));
+
+function wrap(ex: Executor, client?: Client): Db {
+  const exec = (sql: string, args: unknown[]) => ex.execute({ sql, args: toArgs(args) });
+  return {
+    prepare: (sql) => ({
+      get: async <T>(...args: unknown[]) => plain(await exec(sql, args))[0] as T | undefined,
+      all: async <T>(...args: unknown[]) => plain(await exec(sql, args)) as T[],
+      run: async (...args: unknown[]) => {
+        const rs = await exec(sql, args);
+        return { changes: rs.rowsAffected, lastInsertRowid: Number(rs.lastInsertRowid ?? 0) };
+      },
+    }),
+    transaction: async (fn) => {
+      if (!client) return fn(wrap(ex)); // already inside one
+      const tx = await client.transaction('write');
+      try {
+        const out = await fn(wrap(tx));
+        await tx.commit();
+        return out;
+      } catch (e) {
+        await tx.rollback();
+        throw e;
+      } finally {
+        tx.close();
+      }
+    },
+  };
+}
+
+async function open(): Promise<Db> {
+  let client: Client;
+  if (REMOTE_URL) client = createClient({ url: REMOTE_URL, authToken: process.env.TURSO_AUTH_TOKEN });
+  else {
+    fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+    client = createClient({ url: `file:${DB_PATH}` });
+    await client.execute('PRAGMA journal_mode = WAL');
+  }
+  await client.executeMultiple(SCHEMA);
+  // lightweight migrations for databases created before a column existed
+  const cols = (await client.execute('PRAGMA table_info(products)')).rows.map((r) => String(r.name));
+  for (const c of ['vision', 'effect']) if (!cols.includes(c)) await client.execute(`ALTER TABLE products ADD COLUMN ${c} TEXT NOT NULL DEFAULT ''`);
+  return wrap(client, client);
+}
+
+const g = globalThis as unknown as { __shamaDb?: Promise<Db> };
+
+export function getDb(): Promise<Db> {
+  if (!g.__shamaDb) g.__shamaDb = open().catch((e) => {
+    g.__shamaDb = undefined; // retry on the next request
+    throw e;
+  });
   return g.__shamaDb;
 }
 
