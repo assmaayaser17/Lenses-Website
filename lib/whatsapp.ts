@@ -8,7 +8,19 @@ export function whatsappLink(text: string): string | null {
 }
 
 type Line = { name: string; brand: string; shade: string; qty: number; price: number };
-type Order = { number: string; zone: string; subtotal: number; shipping: number; total: number; lines: Line[] };
+type Order = {
+  number: string;
+  zone: string;
+  subtotal: number;
+  shipping: number;
+  total: number;
+  lines: Line[];
+  customerName?: string;
+  phone?: string;
+  area?: string;
+  address?: string;
+  notes?: string;
+};
 
 /** The ready-made message the customer sends us: order number, every item, delivery and total. */
 export function orderMessage(o: Order): string {
@@ -25,5 +37,17 @@ export function orderMessage(o: Order): string {
     `Subtotal: ${fmtEGP(o.subtotal)}`,
     `Delivery (${o.zone}): ${fmtEGP(o.shipping)}`,
     `Total: ${fmtEGP(o.total)}`,
+    ...(o.customerName
+      ? [
+          '',
+          '📦 Delivery details',
+          `Name: ${o.customerName}`,
+          `Phone: ${o.phone}`,
+          `Governorate / Region: ${o.zone}`,
+          `City / Area: ${o.area}`,
+          `Address: ${o.address}`,
+          ...(o.notes ? [`Notes: ${o.notes}`] : []),
+        ]
+      : []),
   ].join('\n');
 }

@@ -1,16 +1,25 @@
 import { getDb, type Db } from './db';
 import { calcShipping, STOCK_STATUSES, ZONE_VALUES, type OrderStatus } from './config';
 import { z } from 'zod';
+import { isEgyptianMobile, normalizePhone } from './phone';
 
 const itemsSchema = z
   .array(z.object({ variantId: z.number().int().positive(), qty: z.number().int().min(1).max(20) }))
   .min(1, 'Your bag is empty')
   .max(40);
 
-/** What the website sends when a customer taps "Send Order on WhatsApp": just the bag and the delivery region.
- *  Name, phone and address are agreed in the WhatsApp chat and filled in from the admin panel. */
+/** What the website sends when a customer taps "Send Order on WhatsApp": the bag plus her delivery details. */
 export const orderSchema = z.object({
-  zone: z.enum(ZONE_VALUES, { message: 'Please choose your delivery region' }),
+  zone: z.enum(ZONE_VALUES, { message: 'Please choose your governorate / region' }),
+  customerName: z.string().trim().min(2, 'Please enter your full name').max(80, 'Name is too long'),
+  phone: z
+    .string()
+    .trim()
+    .refine(isEgyptianMobile, 'Please enter a valid mobile number, e.g. 01012345678')
+    .transform(normalizePhone),
+  area: z.string().trim().min(2, 'Please enter your city / area').max(80, 'City / area is too long'),
+  address: z.string().trim().min(5, 'Please enter your street, building, floor and apartment').max(300, 'Address is too long'),
+  notes: z.string().trim().max(300, 'Notes are too long').default(''),
   items: itemsSchema,
 });
 
@@ -91,9 +100,10 @@ export async function createOrder(input: z.output<typeof orderSchema>) {
     const res = await tx
       .prepare(
         `INSERT INTO orders (number, customer_name, phone, city, district, address, payment_method, status, subtotal, shipping, total)
-         VALUES (?, '', '', ?, '', '', 'whatsapp', 'Pending', ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, '', ?, 'whatsapp', 'Pending', ?, ?, ?)`,
       )
-      .run(number, input.zone, subtotal, shipping, total);
+      .run(number, input.customerName, input.phone, input.zone, `${input.area} — ${input.address}`, subtotal, shipping, total);
+    if (input.notes) await tx.prepare('UPDATE orders SET notes = ? WHERE id = ?').run(input.notes, res.lastInsertRowid);
     for (const { v, qty } of lines)
       await tx
         .prepare('INSERT INTO order_items (order_id, product_id, variant_id, name, brand, shade, price, qty, image) VALUES (?,?,?,?,?,?,?,?,?)')
@@ -102,6 +112,11 @@ export async function createOrder(input: z.output<typeof orderSchema>) {
     return {
       number,
       zone: input.zone,
+      customerName: input.customerName,
+      phone: input.phone,
+      area: input.area,
+      address: input.address,
+      notes: input.notes,
       subtotal,
       shipping,
       total,

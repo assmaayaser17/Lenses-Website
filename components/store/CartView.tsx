@@ -4,30 +4,60 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import { calcShipping, fmtEGP, SHIPPING_ZONES } from '@/lib/config';
+import { isEgyptianMobile } from '@/lib/phone';
 import { orderMessage, whatsappLink } from '@/lib/whatsapp';
 import { useCart } from './CartProvider';
 
 const ZONE_KEY = 'shama_zone';
+const INFO_KEY = 'shama_delivery';
+
+type Info = { customerName: string; phone: string; area: string; address: string; notes: string };
+type Field = keyof Info | 'zone';
+const EMPTY: Info = { customerName: '', phone: '', area: '', address: '', notes: '' };
+
+const inputCls = (bad: boolean) =>
+  `w-full px-3.5 py-2.5 bg-surface border ${bad ? 'border-error' : 'border-outline-variant'} focus:border-primary focus:ring-0 rounded-sm text-body-md text-on-surface placeholder:text-on-surface-variant/60`;
+
+function check(zone: string, i: Info): Partial<Record<Field, string>> {
+  const e: Partial<Record<Field, string>> = {};
+  if (i.customerName.trim().length < 2) e.customerName = 'Please enter your full name.';
+  if (!isEgyptianMobile(i.phone)) e.phone = 'Please enter a valid mobile number, e.g. 01012345678.';
+  if (!zone) e.zone = 'Please choose your governorate / region.';
+  if (i.area.trim().length < 2) e.area = 'Please enter your city / area.';
+  if (i.address.trim().length < 5) e.address = 'Please enter your street, building, floor and apartment.';
+  return e;
+}
 
 export function CartView() {
   const { ready, items, setQty, removeItem, subtotal, clear } = useCart();
   const [zone, setZone] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [info, setInfo] = useState<Info>(EMPTY);
+  const [errs, setErrs] = useState<Partial<Record<Field, string>>>({});
   // The saved order and its WhatsApp link, shown after sending.
   const [done, setDone] = useState<{ number: string; link: string | null } | null>(null);
 
   useEffect(() => {
     try {
       setZone(localStorage.getItem(ZONE_KEY) ?? '');
+      const saved = JSON.parse(localStorage.getItem(INFO_KEY) ?? 'null');
+      if (saved && typeof saved === 'object') setInfo({ ...EMPTY, ...saved, notes: '' });
     } catch {}
   }, []);
   const pickZone = (z: string) => {
     setZone(z);
     setError('');
+    setErrs((e) => ({ ...e, zone: undefined }));
     try {
       localStorage.setItem(ZONE_KEY, z);
     } catch {}
+  };
+
+  const edit = (k: keyof Info) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    const v = e.target.value;
+    setInfo((i) => ({ ...i, [k]: v }));
+    setErrs((x) => ({ ...x, [k]: undefined }));
   };
 
   const blocked = items.some((i) => i.unavailable);
@@ -35,17 +65,30 @@ export function CartView() {
   const total = subtotal + shipping;
 
   async function send() {
-    if (!zone) return setError('Please choose your delivery region first.');
+    const found = check(zone, info);
+    setErrs(found);
+    if (Object.keys(found).length) {
+      setError('Please complete your delivery details above.');
+      document.getElementById(`f-${Object.keys(found)[0]}`)?.focus();
+      return;
+    }
     setError('');
+    try {
+      const { notes: _n, ...keep } = info;
+      localStorage.setItem(INFO_KEY, JSON.stringify(keep));
+    } catch {}
     setBusy(true);
     try {
       const res = await fetch('/api/orders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ zone, items: items.filter((i) => !i.unavailable).map((i) => ({ variantId: i.variantId, qty: i.qty })) }),
+        body: JSON.stringify({ zone, ...info, items: items.filter((i) => !i.unavailable).map((i) => ({ variantId: i.variantId, qty: i.qty })) }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) return setError(data.error ?? 'Could not send your order. Please try again.');
+      if (!res.ok) {
+        if (data.field && data.field !== 'items') setErrs({ [data.field]: data.error });
+        return setError(data.error ?? 'Could not send your order. Please try again.');
+      }
       // The order is saved with the prices from our database; hand it to WhatsApp with everything written out.
       const link = whatsappLink(orderMessage(data));
       setDone({ number: data.number, link });
@@ -66,8 +109,8 @@ export function CartView() {
           <h1 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface">Almost done!</h1>
           <p className="text-label-lg uppercase tracking-wider text-primary tabular-nums">Order {done.number}</p>
           <p className="text-body-md text-on-surface-variant">
-            WhatsApp should open with your order written out — just press <strong>Send</strong> so we receive it. We&apos;ll confirm your order, address
-            and payment with you in the chat. If WhatsApp didn&apos;t open, tap the button below.
+            WhatsApp should open with your order written out — just press <strong>Send</strong> so we receive it. We&apos;ll confirm your order and delivery
+            with you in the chat. If WhatsApp didn&apos;t open, tap the button below.
           </p>
           {done.link && (
             <a
@@ -115,11 +158,11 @@ export function CartView() {
 
           {items.map((item) => (
             <article key={item.variantId} className="border border-outline-variant bg-surface-container-lowest p-4 sm:p-5 rounded-sm flex gap-4 sm:gap-6 items-center">
-              <Link href={`/product/${item.slug}`} className="w-24 h-28 sm:w-28 sm:h-32 shrink-0 overflow-hidden border border-outline-variant bg-surface-container-low">
+              <Link href={`/product/${item.slug}`} className="w-20 h-24 sm:w-28 sm:h-32 shrink-0 overflow-hidden border border-outline-variant bg-surface-container-low">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={item.img} alt={`${item.name} ${item.shade}`} className="w-full h-full object-cover" />
               </Link>
-              <div className="flex-1 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex-1 min-w-0 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex flex-col gap-1">
                   <p className="text-label-md uppercase text-on-surface-variant">{item.brand}</p>
                   <Link href={`/product/${item.slug}`} className="font-headline text-headline-sm text-on-surface hover:text-primary">
@@ -130,7 +173,7 @@ export function CartView() {
                   {item.unavailable && <p className="text-body-sm text-error">This shade is no longer available — please remove it.</p>}
                 </div>
 
-                <div className="flex items-center justify-between sm:justify-end gap-5">
+                <div className="flex items-center justify-between sm:justify-end gap-3 sm:gap-5">
                   <div className="inline-flex items-center border border-outline-variant bg-surface rounded-sm">
                     <button type="button" aria-label="Decrease quantity" onClick={() => setQty(item.variantId, item.qty - 1)} className="w-9 h-9 flex items-center justify-center text-on-surface hover:bg-surface-container-low">
                       &minus;
@@ -146,7 +189,7 @@ export function CartView() {
                       +
                     </button>
                   </div>
-                  <p className="text-title-md text-on-surface tabular-nums min-w-[85px] text-right">{fmtEGP(item.price * item.qty)}</p>
+                  <p className="text-title-md text-on-surface tabular-nums sm:min-w-[85px] text-right whitespace-nowrap">{fmtEGP(item.price * item.qty)}</p>
                   <button type="button" aria-label={`Remove ${item.name}`} onClick={() => removeItem(item.variantId)} className="text-on-surface-variant hover:text-error p-1">
                     <Icon name="delete_outline" className="text-title-md" />
                   </button>
@@ -160,21 +203,73 @@ export function CartView() {
         <aside className="lg:col-span-4 border border-outline-variant bg-surface-container-lowest p-6 rounded-sm flex flex-col gap-5">
           <h2 className="font-headline text-headline-sm text-on-surface border-b border-outline-variant pb-4">Order Summary</h2>
 
-          <label className="flex flex-col gap-1.5">
-            <span className="text-label-md text-on-surface">Delivery Region</span>
-            <select
-              value={zone}
-              onChange={(e) => pickZone(e.target.value)}
-              className="w-full px-3.5 py-2.5 bg-surface border border-outline-variant focus:border-primary focus:ring-0 rounded-sm text-body-md text-on-surface"
-            >
-              <option value="">Choose your region…</option>
-              {SHIPPING_ZONES.map((z) => (
-                <option key={z.value} value={z.value}>
-                  {z.value} — {fmtEGP(z.fee)}
-                </option>
-              ))}
-            </select>
-          </label>
+          <fieldset className="flex flex-col gap-4">
+            <legend className="text-label-md uppercase tracking-widest text-primary mb-3">Delivery Details</legend>
+
+            <label className="flex flex-col gap-1.5">
+              <span className="text-label-md text-on-surface">Full Name *</span>
+              <input id="f-customerName" value={info.customerName} onChange={edit('customerName')} autoComplete="name" placeholder="e.g. Sara Ahmed" className={inputCls(!!errs.customerName)} />
+              {errs.customerName && <span className="text-body-sm text-error">{errs.customerName}</span>}
+            </label>
+
+            <label className="flex flex-col gap-1.5">
+              <span className="text-label-md text-on-surface">Mobile Number *</span>
+              <input
+                id="f-phone"
+                type="tel"
+                inputMode="tel"
+                dir="ltr"
+                value={info.phone}
+                onChange={edit('phone')}
+                autoComplete="tel"
+                placeholder="01X XXXX XXXX"
+                className={inputCls(!!errs.phone)}
+              />
+              {errs.phone && <span className="text-body-sm text-error">{errs.phone}</span>}
+            </label>
+
+            <label className="flex flex-col gap-1.5">
+              <span className="text-label-md text-on-surface">Governorate / Region *</span>
+              <select id="f-zone" value={zone} onChange={(e) => pickZone(e.target.value)} className={inputCls(!!errs.zone)}>
+                <option value="">Choose your region…</option>
+                {SHIPPING_ZONES.map((z) => (
+                  <option key={z.value} value={z.value}>
+                    {z.value} — {fmtEGP(z.fee)}
+                  </option>
+                ))}
+              </select>
+              {errs.zone && <span className="text-body-sm text-error">{errs.zone}</span>}
+            </label>
+
+            <label className="flex flex-col gap-1.5">
+              <span className="text-label-md text-on-surface">City / Area *</span>
+              <input id="f-area" value={info.area} onChange={edit('area')} autoComplete="address-level2" placeholder="e.g. Nasr City, Smouha, Mansoura" className={inputCls(!!errs.area)} />
+              {errs.area && <span className="text-body-sm text-error">{errs.area}</span>}
+            </label>
+
+            <label className="flex flex-col gap-1.5">
+              <span className="text-label-md text-on-surface">Detailed Address *</span>
+              <textarea
+                id="f-address"
+                rows={3}
+                value={info.address}
+                onChange={edit('address')}
+                autoComplete="street-address"
+                placeholder="Street name, building no., floor, apartment, nearby landmark"
+                className={`${inputCls(!!errs.address)} resize-none`}
+              />
+              {errs.address && <span className="text-body-sm text-error">{errs.address}</span>}
+            </label>
+
+            <label className="flex flex-col gap-1.5">
+              <span className="text-label-md text-on-surface">
+                Order Notes <span className="text-on-surface-variant font-normal">(optional)</span>
+              </span>
+              <textarea id="f-notes" rows={2} value={info.notes} onChange={edit('notes')} placeholder="Anything we should know? e.g. best time to call" className={`${inputCls(false)} resize-none`} />
+            </label>
+          </fieldset>
+
+          <div className="border-t border-outline-variant" />
 
           <div className="flex flex-col gap-3 text-body-md">
             <div className="flex items-center justify-between">
@@ -209,7 +304,7 @@ export function CartView() {
           </button>
 
           <p className="text-body-sm text-on-surface-variant text-center">
-            WhatsApp opens with your whole order written out. We confirm it with you there and arrange your address and payment.
+            WhatsApp opens with your order and delivery details written out. We confirm everything with you there.
           </p>
         </aside>
       </div>
