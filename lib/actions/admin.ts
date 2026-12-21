@@ -3,9 +3,9 @@
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { requireAdmin } from '@/lib/auth';
-import { COLOR_FAMILIES, ORDER_STATUSES, PRODUCT_STATUSES } from '@/lib/config';
-import { getDb, slugify } from '@/lib/db';
-import { setOrderStatus } from '@/lib/orders';
+import { ACCESSORIES, COLOR_FAMILIES, MAKEUP, ORDER_STATUSES, PRODUCT_STATUSES } from '@/lib/config';
+import { getDb, slugify, type Db } from '@/lib/db';
+import { adminOrderSchema, deleteOrder, OrderError, saveAdminOrder, setOrderStatus } from '@/lib/orders';
 
 export type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -245,18 +245,80 @@ const shadeSchema = z.object({
   name: z.string().trim().min(2, 'Shade name is required').max(50),
   description: z.string().trim().max(200),
   image: imageUrl,
+  /** Brands to add this shade to as a new color, each with its own price, color family and stock. */
+  brands: z
+    .array(
+      z.object({
+        brand: z.string().trim().min(1, 'Choose a brand'),
+        color: z.union([z.enum(COLOR_FAMILIES), z.literal('')]),
+        price: z.number().int('Price must be a whole number').min(1, 'Enter the price').max(1_000_000),
+        stock: z.number().int('Stock must be a whole number').min(0, 'Stock can’t be negative').max(100000),
+      }),
+    )
+    .max(20)
+    .default([]),
 });
 
+async function uniqueValue(tx: Db, sql: string, base: string, sep = '-') {
+  let v = base;
+  for (let n = 2; await tx.prepare(sql).get(v); n++) v = `${base}${sep}${n}`;
+  return v;
+}
+
+/** Saves a shade and adds it to each chosen brand as a color (a product in that brand).
+ *  The new color copies the brand's lens details (type, diameter, duration…) from the brand's latest product. */
 export const saveShade = guard(async (input: z.input<typeof shadeSchema>): Promise<Result> => {
   const p = shadeSchema.safeParse(input);
   if (!p.success) return fail(p.error.issues[0].message);
   const d = p.data;
+  if (!d.id && !d.image) return fail('Please upload an eye close-up image for this shade.');
   const db = await getDb();
-  if (d.id) await db.prepare("UPDATE shades SET name = ?, description = ?, image = COALESCE(NULLIF(?, ''), image) WHERE id = ?").run(d.name, d.description, d.image, d.id);
-  else {
-    if (!d.image) return fail('Please upload an eye close-up image for this shade.');
-    await db.prepare('INSERT INTO shades (name, description, image, active) VALUES (?,?,?,1)').run(d.name, d.description, d.image);
-  }
+  await db.transaction(async (tx) => {
+    let id = d.id;
+    if (id) await tx.prepare("UPDATE shades SET name = ?, description = ?, image = COALESCE(NULLIF(?, ''), image) WHERE id = ?").run(d.name, d.description, d.image, id);
+    else id = (await tx.prepare('INSERT INTO shades (name, description, image, active) VALUES (?,?,?,1)').run(d.name, d.description, d.image)).lastInsertRowid;
+    const shade = (await tx.prepare('SELECT image FROM shades WHERE id = ?').get<{ image: string }>(id)) as { image: string };
+
+    const seen = new Set<string>();
+    for (const b of d.brands) {
+      if (seen.has(b.brand)) continue;
+      seen.add(b.brand);
+      // Already a color of this brand? Then just update its stock and price.
+      const existing = await tx
+        .prepare('SELECT v.id AS variant_id, p.id AS product_id FROM variants v JOIN products p ON p.id = v.product_id WHERE v.shade_id = ? AND p.brand = ?')
+        .get<{ variant_id: number; product_id: number }>(id, b.brand);
+      if (existing) {
+        await tx.prepare('UPDATE variants SET stock = ?, available = CASE WHEN ? > 0 THEN 1 ELSE 0 END WHERE id = ?').run(b.stock, b.stock, existing.variant_id);
+        await tx.prepare('UPDATE products SET price = ?, updated_at = ?, last_change = ? WHERE id = ?').run(b.price, now(), 'Updated stock', existing.product_id);
+        continue;
+      }
+      const t = await tx
+        .prepare("SELECT * FROM products WHERE brand = ? ORDER BY (status = 'Draft'), id DESC LIMIT 1")
+        .get<Record<string, string | number | null>>(b.brand);
+      const prefix = t ? String(t.sku).split('-')[0] : slugify(b.brand).slice(0, 4).toUpperCase() || 'SH';
+      const sku = await uniqueValue(tx, 'SELECT 1 FROM products WHERE sku = ?', `${prefix}-${slugify(d.name).toUpperCase()}`);
+      const slug = await uniqueValue(
+        tx,
+        'SELECT 1 FROM products WHERE slug = ?',
+        (await tx.prepare('SELECT 1 FROM products WHERE slug = ?').get(slugify(d.name))) ? `${slugify(d.name)}-${slugify(b.brand)}` : slugify(d.name) || 'shade',
+      );
+      const maxSort = ((await tx.prepare('SELECT COALESCE(MAX(sort), 0) m FROM products').get<{ m: number }>()) as { m: number }).m;
+      const productId = (
+        await tx
+          .prepare(
+            `INSERT INTO products (slug, sku, name, brand, short_desc, description, price, image, collection_id, color, status, best_seller,
+               lens_type, material, water_content, diameter, base_curve, duration, powers, vision, effect, sort, last_change, created_at, updated_at)
+             VALUES (?,?,?,?,?,?,?,?,?,?,'Active',0,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          )
+          .run(
+            slug, sku, d.name, b.brand, t?.short_desc ?? '', d.description || (t?.description ?? ''), b.price, shade.image, t?.collection_id ?? null, b.color,
+            t?.lens_type ?? '', t?.material ?? '', t?.water_content ?? '', t?.diameter ?? '', t?.base_curve ?? '', t?.duration ?? '', t?.powers ?? '',
+            t?.vision ?? '', t?.effect ?? '', maxSort + 1, `New color added from Lens Shades`, now(), now(),
+          )
+      ).lastInsertRowid;
+      await tx.prepare('INSERT INTO variants (product_id, shade_id, sku, stock, available) VALUES (?,?,?,?,?)').run(productId, id, sku, b.stock, b.stock > 0 ? 1 : 0);
+    }
+  });
   done();
   return { ok: true };
 });
@@ -271,11 +333,167 @@ export const deleteShade = guard(async (id: number): Promise<Result> => {
   return { ok: true };
 });
 
+/* ================================================================== brands */
+const brandSchema = z.object({
+  id: z.number().int().positive().optional(),
+  name: z
+    .string()
+    .trim()
+    .min(2, 'Brand name is required')
+    .max(60)
+    .refine((n) => ![MAKEUP, ACCESSORIES].includes(n as typeof MAKEUP), 'Makeup and Accessories are managed from the Makeup & Cases page'),
+  description: z.string().trim().max(400),
+  image: imageUrl,
+});
+
+/** Creates or edits a lens brand. Renaming it renames it on all its colors too. */
+export const saveBrand = guard(async (input: z.input<typeof brandSchema>): Promise<Result> => {
+  const p = brandSchema.safeParse(input);
+  if (!p.success) return fail(p.error.issues[0].message);
+  const d = p.data;
+  const db = await getDb();
+  const clash = await db.prepare('SELECT id FROM brands WHERE lower(name) = lower(?) AND id != ?').get(d.name, d.id ?? 0);
+  if (clash) return fail('A brand with that name already exists.');
+  await db.transaction(async (tx) => {
+    if (d.id) {
+      const old = await tx.prepare('SELECT name FROM brands WHERE id = ?').get<{ name: string }>(d.id);
+      if (!old) throw new Error('Brand not found');
+      await tx.prepare('UPDATE brands SET name = ?, description = ?, image = ? WHERE id = ?').run(d.name, d.description, d.image, d.id);
+      if (old.name !== d.name) await tx.prepare('UPDATE products SET brand = ? WHERE brand = ?').run(d.name, old.name);
+    } else {
+      await tx.prepare('INSERT INTO brands (name, description, image) VALUES (?,?,?)').run(d.name, d.description, d.image);
+    }
+  });
+  done();
+  return { ok: true };
+});
+
+/** Deletes a brand that has no colors left. */
+export const deleteBrand = guard(async (id: number): Promise<Result> => {
+  const db = await getDb();
+  const b = await db.prepare('SELECT name FROM brands WHERE id = ?').get<{ name: string }>(id);
+  if (!b) return { ok: true };
+  const n = ((await db.prepare('SELECT COUNT(*) n FROM products WHERE brand = ?').get<{ n: number }>(b.name)) as { n: number }).n;
+  if (n > 0) return fail(`${b.name} still has ${n} color${n === 1 ? '' : 's'}. Delete or move them first.`);
+  await db.prepare('DELETE FROM brands WHERE id = ?').run(id);
+  done();
+  return { ok: true };
+});
+
+/* ===================================================== makeup & lens cases */
+const extraSchema = z.object({
+  id: z.number().int().positive().optional(),
+  category: z.enum([MAKEUP, ACCESSORIES]),
+  name: z.string().trim().min(2, 'Item name is required').max(80),
+  variantLabel: z.string().trim().max(50),
+  description: z.string().trim().max(2000),
+  price: z.number().int('Price must be a whole number').min(1, 'Enter the price').max(1_000_000),
+  origPrice: z.number().int().min(0).max(1_000_000).nullable(),
+  image: imageUrl.refine((v) => v !== '', 'Please upload a photo of the item'),
+  images: z.array(imageUrl).max(8),
+  stock: z.number().int('Stock must be a whole number').min(0, 'Stock can’t be negative').max(100000),
+  status: z.enum(PRODUCT_STATUSES),
+});
+
+/** Makeup or lens-case item: a product with one shade + stock line, all managed from one form. */
+export const saveExtra = guard(async (input: z.input<typeof extraSchema>): Promise<Result<{ id: number }>> => {
+  const p = extraSchema.safeParse(input);
+  if (!p.success) return fail(p.error.issues[0].message);
+  const d = p.data;
+  const orig = d.origPrice && d.origPrice > d.price ? d.origPrice : null;
+  const label = d.variantLabel || d.name;
+  const short = d.description.split('\n').map((l) => l.replace(/^[*•\-\s]+/, '').trim()).filter(Boolean).join(', ').slice(0, 200);
+  const db = await getDb();
+  const id = await db.transaction(async (tx): Promise<number> => {
+    let id = d.id;
+    if (id) {
+      await tx
+        .prepare('UPDATE products SET name = ?, brand = ?, short_desc = ?, description = ?, price = ?, orig_price = ?, image = ?, status = ?, updated_at = ?, last_change = ? WHERE id = ?')
+        .run(d.name, d.category, short, d.description, d.price, orig, d.image, d.status, now(), 'Updated item details', id);
+    } else {
+      const prefix = d.category === MAKEUP ? 'MU' : 'ACC';
+      const sku = await uniqueValue(tx, 'SELECT 1 FROM products WHERE sku = ?', `${prefix}-${slugify(d.name).toUpperCase()}`);
+      const slug = await uniqueValue(tx, 'SELECT 1 FROM products WHERE slug = ?', slugify(d.name) || 'item');
+      const maxSort = ((await tx.prepare('SELECT COALESCE(MAX(sort), 0) m FROM products').get<{ m: number }>()) as { m: number }).m;
+      id = (
+        await tx
+          .prepare(
+            `INSERT INTO products (slug, sku, name, brand, short_desc, description, price, orig_price, image, color, status, best_seller, sort, last_change, created_at, updated_at)
+             VALUES (?,?,?,?,?,?,?,?,?,'',?,0,?,'Item created',?,?)`,
+          )
+          .run(slug, sku, d.name, d.category, short, d.description, d.price, orig, d.image, d.status, maxSort + 1, now(), now())
+      ).lastInsertRowid;
+    }
+
+    // its single shade + stock line
+    const v = await tx.prepare('SELECT v.id, v.shade_id FROM variants v WHERE v.product_id = ? ORDER BY v.id LIMIT 1').get<{ id: number; shade_id: number }>(id);
+    const shadeName = async (exceptId?: number) => {
+      const taken = (n: string) => tx.prepare('SELECT 1 FROM shades WHERE name = ? AND id != ?').get(n, exceptId ?? 0);
+      return (await taken(label)) ? uniqueValue(tx, `SELECT 1 FROM shades WHERE name = ? AND id != ${Number(exceptId ?? 0)}`, `${label} (${d.name})`, ' ') : label;
+    };
+    if (v) {
+      await tx.prepare('UPDATE shades SET name = ?, image = ? WHERE id = ?').run(await shadeName(v.shade_id), d.image, v.shade_id);
+      await tx.prepare('UPDATE variants SET stock = ?, available = CASE WHEN ? > 0 THEN 1 ELSE 0 END WHERE id = ?').run(d.stock, d.stock, v.id);
+    } else {
+      const shadeId = (await tx.prepare('INSERT INTO shades (name, description, image, active) VALUES (?,?,?,1)').run(await shadeName(), '', d.image)).lastInsertRowid;
+      const psku = ((await tx.prepare('SELECT sku FROM products WHERE id = ?').get<{ sku: string }>(id)) as { sku: string }).sku;
+      const vsku = await uniqueValue(tx, 'SELECT 1 FROM variants WHERE sku = ?', `${psku}-V`);
+      await tx.prepare('INSERT INTO variants (product_id, shade_id, sku, stock, available) VALUES (?,?,?,?,?)').run(id, shadeId, vsku, d.stock, d.stock > 0 ? 1 : 0);
+    }
+
+    await tx.prepare('DELETE FROM product_images WHERE product_id = ?').run(id);
+    const extra = d.images.filter((u) => u && u !== d.image);
+    for (let i = 0; i < extra.length; i++) await tx.prepare('INSERT INTO product_images (product_id, url, sort) VALUES (?,?,?)').run(id, extra[i], i);
+    return id;
+  });
+  done();
+  return { ok: true, id };
+});
+
+/** Deletes a makeup / lens-case item together with its own shade. */
+export const deleteExtra = guard(async (id: number): Promise<Result> => {
+  const db = await getDb();
+  await db.transaction(async (tx) => {
+    const shades = await tx.prepare('SELECT shade_id FROM variants WHERE product_id = ?').all<{ shade_id: number }>(id);
+    await tx.prepare('DELETE FROM variants WHERE product_id = ?').run(id);
+    for (const s of shades)
+      if (!(await tx.prepare('SELECT 1 FROM variants WHERE shade_id = ?').get(s.shade_id))) await tx.prepare('DELETE FROM shades WHERE id = ?').run(s.shade_id);
+    await tx.prepare('DELETE FROM product_images WHERE product_id = ?').run(id);
+    await tx.prepare('DELETE FROM products WHERE id = ?').run(id);
+  });
+  done();
+  return { ok: true };
+});
+
 /* ================================================================== orders */
 export const updateOrderStatus = guard(async (id: number, status: string): Promise<Result> => {
   const s = z.enum(ORDER_STATUSES).safeParse(status);
   if (!s.success) return fail('Invalid status');
-  await setOrderStatus(id, s.data);
+  try {
+    await setOrderStatus(id, s.data);
+  } catch (e) {
+    if (e instanceof OrderError) return fail(e.message);
+    throw e;
+  }
+  done();
+  return { ok: true };
+});
+
+export const saveOrder = guard(async (input: z.input<typeof adminOrderSchema>): Promise<Result<{ id: number }>> => {
+  const parsed = adminOrderSchema.safeParse(input);
+  if (!parsed.success) return fail(parsed.error.issues[0].message);
+  try {
+    const id = await saveAdminOrder(parsed.data);
+    done();
+    return { ok: true, id };
+  } catch (e) {
+    if (e instanceof OrderError) return fail(e.message);
+    throw e;
+  }
+});
+
+export const removeOrder = guard(async (id: number): Promise<Result> => {
+  await deleteOrder(id);
   done();
   return { ok: true };
 });

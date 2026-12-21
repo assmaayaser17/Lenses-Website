@@ -2,7 +2,8 @@ import Link from 'next/link';
 import { Icon } from '@/components/ui/Icon';
 import { FullFooter } from '@/components/store/Footer';
 import { ProductCard } from '@/components/store/ProductCard';
-import { fmtEGP, isLensBrand, SITE, SOCIAL } from '@/lib/config';
+import { ACCESSORIES, fmtEGP, isLensBrand, MAKEUP, SITE, SOCIAL } from '@/lib/config';
+import { BeyondLenses } from '@/components/store/BeyondLenses';
 import { SocialIconRow } from '@/components/store/SocialIcons';
 import { colorStats } from '@/lib/colors';
 import { IMG } from '@/lib/images';
@@ -27,7 +28,7 @@ function pickShowcase(lenses: Card[], colors: string[], skip: Set<string>, n: nu
 export default async function HomePage() {
   const collections = await listActiveCollections();
   const all = await listStoreProducts();
-  const bestSellers = await listBestSellers(4);
+  const bestSellers = await listBestSellers(8);
   const lenses = all.filter((p) => isLensBrand(p.brand));
   const families = colorStats(lenses);
   const byCount = [...families].sort((a, b) => b.count - a.count).map((f) => f.name);
@@ -44,6 +45,14 @@ export default async function HomePage() {
           <div className="max-w-[1140px] mx-auto px-6 sm:px-10 lg:px-14 py-6 md:py-10">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-6 items-center">
               <div className="lg:col-span-7 flex flex-col gap-4 order-2 lg:order-1">
+                <Link
+                  href="#beyond-lenses"
+                  className="self-start inline-flex items-center gap-2 pl-1 pr-3 py-1 rounded-full bg-surface-container-lowest border border-outline-variant hover:border-primary transition-colors"
+                >
+                  <span className="px-2 py-0.5 rounded-full bg-primary text-on-primary text-label-sm uppercase tracking-wider">New</span>
+                  <span className="text-body-sm text-on-surface">Makeup &amp; lens cases are here</span>
+                  <Icon name="arrow_forward" className="text-body-md text-primary" />
+                </Link>
                 <p className="text-label-md uppercase tracking-widest text-primary">DISCOVER YOUR SIGNATURE LOOK</p>
                 <h1 className="font-headline text-display-lg-mobile md:text-display-lg text-charcoal text-balance">
                   Your Eyes. Your Beauty. Your Way.
@@ -120,6 +129,9 @@ export default async function HomePage() {
             </div>
           </div>
         </section>
+
+        {/* 2b. Makeup & lens cases */}
+        <BeyondLenses makeup={all.filter((p) => p.brand === MAKEUP)} accessories={all.filter((p) => p.brand === ACCESSORIES)} />
 
         {/* 3. Collections */}
         {collections.length > 0 && (

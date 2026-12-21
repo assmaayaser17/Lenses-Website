@@ -14,12 +14,12 @@ export default async function AdminOverview() {
       <AdminTopbar title="Overview" crumbs={[{ label: 'Dashboard' }, { label: 'Overview' }]} searchGo={{ placeholder: 'Search products, shades...', href: '/admin/products' }} />
       <main className="flex-1 p-4 md:p-8 max-w-[1360px] w-full mx-auto flex flex-col gap-6">
         {/* Quick Actions */}
-        <section className="bg-surface-container-low border border-outline-variant rounded-sm p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <p className="text-label-md uppercase tracking-widest text-primary mb-1">Lenses Shama Storefront</p>
-            <p className="text-body-md text-on-surface">Manage the contact lens products, collections, and eye close-up shades displayed on your website.</p>
+        <section className="bg-surface-container-low border border-outline-variant rounded-sm p-5 md:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6 lg:gap-16">
+          <div className="max-w-md">
+            <p className="text-label-md uppercase tracking-widest text-primary mb-1.5">Lenses Shama Storefront</p>
+            <p className="text-body-md text-on-surface">Manage your lenses, collections, shades, makeup and lens cases shown on your website.</p>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 shrink-0 lg:w-[460px] [&>a]:justify-center [&>a]:whitespace-nowrap">
             <Link href="/admin/products/new" className="inline-flex items-center gap-2 px-4 py-2.5 bg-primary text-on-primary rounded-sm border border-primary hover:bg-charcoal hover:border-charcoal transition-colors">
               <Icon name="add" className="text-body-lg" />
               <span className="text-label-md uppercase tracking-wider">Add New Product</span>
@@ -31,6 +31,10 @@ export default async function AdminOverview() {
             <Link href="/admin/shades?new=1" className="inline-flex items-center gap-2 px-4 py-2.5 bg-surface-container-lowest text-on-surface rounded-sm border border-outline hover:border-primary transition-colors">
               <Icon name="add" className="text-body-lg" />
               <span className="text-label-md uppercase tracking-wider">Add New Shade</span>
+            </Link>
+            <Link href="/admin/extras?new=1" className="inline-flex items-center gap-2 px-4 py-2.5 bg-surface-container-lowest text-on-surface rounded-sm border border-outline hover:border-primary transition-colors">
+              <Icon name="add" className="text-body-lg" />
+              <span className="text-label-md uppercase tracking-wider">Add Makeup / Case</span>
             </Link>
           </div>
         </section>

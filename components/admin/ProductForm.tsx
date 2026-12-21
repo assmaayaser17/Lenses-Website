@@ -14,7 +14,19 @@ const field = 'px-3.5 py-2.5 bg-surface border border-outline-variant focus:bord
 const card = 'bg-surface-container-lowest border border-outline-variant rounded-sm p-6 flex flex-col gap-4';
 const cardTitle = 'font-headline text-headline-sm text-on-surface border-b border-outline-variant pb-3';
 
-export function ProductForm({ product, collections, created }: { product: ProductDetail | null; collections: Collection[]; created?: boolean }) {
+export function ProductForm({
+  product,
+  collections,
+  created,
+  brands = [],
+  presetBrand,
+}: {
+  product: ProductDetail | null;
+  collections: Collection[];
+  created?: boolean;
+  brands?: string[];
+  presetBrand?: string;
+}) {
   const router = useRouter();
   const edit = !!product;
   const [pending, start] = useTransition();
@@ -131,8 +143,16 @@ export function ProductForm({ product, collections, created }: { product: Produc
                 </label>
               </div>
               <label className="flex flex-col gap-1.5">
-                <span className="text-label-md text-on-surface">Brand Name</span>
-                <input name="brand" type="text" defaultValue={product?.brand} className={field} />
+                <span className="text-label-md text-on-surface flex items-center justify-between">
+                  Brand *
+                  <Link href="/admin/brands?new=1" className="text-label-sm text-primary hover:underline normal-case">+ New brand</Link>
+                </span>
+                <select name="brand" required defaultValue={product?.brand ?? presetBrand ?? ''} className={field}>
+                  <option value="" disabled>Choose a brand…</option>
+                  {[...new Set([...brands, ...(product?.brand ? [product.brand] : [])])].map((b) => (
+                    <option key={b} value={b}>{b}</option>
+                  ))}
+                </select>
               </label>
               <label className="flex flex-col gap-1.5">
                 <span className="text-label-md text-on-surface">Short Description</span>

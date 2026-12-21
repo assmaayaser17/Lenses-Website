@@ -4,6 +4,8 @@
 // are only fallbacks and demo-seed images.
 export const IMG = {
   emblem: "/images/emblem.jpg",
+  adminLogo: "/images/logo-admin.jpg", // square brand logo (lens + LENSES SHAMA on pink), admin login
+  adminLogoWide: "/images/logo-admin-wide.jpg", // same logo cropped wide, admin sidebar
   logo: "/images/logo.jpg",
   logoPink: "/images/logo-pink.jpg",
   logoWordmark: "/images/logo-wordmark.png", // lens + LENSES SHAMA, transparent, for the nav bar

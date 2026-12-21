@@ -1,17 +1,22 @@
 'use client';
 
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useRef, useState, useTransition } from 'react';
 import { deleteShade, saveShade } from '@/lib/actions/admin';
 import type { Shade } from '@/lib/queries';
+import { COLOR_FAMILIES, isLensBrand } from '@/lib/config';
 import { Icon } from '@/components/ui/Icon';
 import { AdminTopbar, btnPrimary } from './AdminTopbar';
 import { ConfirmDelete, Modal, Toast, uploadImage } from './ui';
 
 const field = 'px-3.5 py-2 bg-surface border border-outline-variant focus:border-primary focus:ring-0 rounded-sm text-body-md';
 
-export function ShadesAdmin({ shades, openNew }: { shades: Shade[]; openNew: boolean }) {
+type BrandDefault = { brand: string; price: number | null; color: string };
+type BrandRow = { key: number; brand: string; color: string; price: string; stock: string };
+let rowKey = 0;
+const newRow = (): BrandRow => ({ key: ++rowKey, brand: '', color: '', price: '', stock: '10' });
+
+export function ShadesAdmin({ shades, brands, openNew, presetBrand }: { shades: Shade[]; brands: BrandDefault[]; openNew: boolean; presetBrand?: string }) {
   const router = useRouter();
   const [toast, setToast] = useState<{ text: string; tone: 'ok' | 'error' } | null>(null);
   const [busy, start] = useTransition();
@@ -22,17 +27,30 @@ export function ShadesAdmin({ shades, openNew }: { shades: Shade[]; openNew: boo
   const [image, setImage] = useState('');
   const [err, setErr] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [links, setLinks] = useState<BrandRow[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const openEdit = (s: Shade | 'new') => {
+  const openEdit = (s: Shade | 'new', withLink = s === 'new') => {
     setEditing(s);
     setErr('');
     setName(s === 'new' ? '' : s.name);
     setDesc(s === 'new' ? '' : s.description);
     setImage(s === 'new' ? '' : s.image);
+    setLinks(withLink ? [newRow()] : []);
+  };
+  const inBrands = editing && editing !== 'new' ? editing.brands : [];
+  const setRow = (key: number, patch: Partial<BrandRow>) => setLinks((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  const pickBrand = (key: number, brand: string) => {
+    const def = brands.find((b) => b.brand === brand);
+    setRow(key, { brand, price: def?.price != null ? String(def.price) : '', color: def?.color ?? '' });
   };
   const [init, setInit] = useState(false);
-  if (openNew && !init) { setInit(true); openEdit('new'); }
+  if (openNew && !init) {
+    setInit(true);
+    openEdit('new');
+    const def = presetBrand ? brands.find((b) => b.brand === presetBrand) : undefined;
+    if (def) setLinks([{ ...newRow(), brand: def.brand, price: def.price != null ? String(def.price) : '', color: def.color }]);
+  }
 
   return (
     <>
@@ -77,7 +95,7 @@ export function ShadesAdmin({ shades, openNew }: { shades: Shade[]; openNew: boo
                 <div className="pt-3 border-t border-outline-variant flex items-center justify-between">
                   <div className="flex gap-4">
                     <button type="button" onClick={() => openEdit(s)} className="text-label-md text-primary hover:underline">Edit</button>
-                    <Link href="/admin/products" className="text-label-md text-on-surface-variant hover:text-primary">Assign to Products</Link>
+                    <button type="button" onClick={() => openEdit(s, true)} className="text-label-md text-on-surface-variant hover:text-primary">Add to Brand</button>
                   </div>
                   <button type="button" onClick={() => setDeleting(s)} className="text-label-md text-error hover:underline">Delete</button>
                 </div>
@@ -87,7 +105,7 @@ export function ShadesAdmin({ shades, openNew }: { shades: Shade[]; openNew: boo
         </section>
       </main>
 
-      <Modal open={!!editing} onClose={() => setEditing(null)}>
+      <Modal open={!!editing} onClose={() => setEditing(null)} width="max-w-xl">
         <div className="flex items-center justify-between border-b border-outline-variant pb-3">
           <h2 className="font-headline text-headline-sm text-on-surface">{editing === 'new' ? 'Add New Shade' : 'Edit Shade'}</h2>
           <button type="button" onClick={() => setEditing(null)} aria-label="Close"><Icon name="close" /></button>
@@ -124,6 +142,67 @@ export function ShadesAdmin({ shades, openNew }: { shades: Shade[]; openNew: boo
             }}
           />
         </div>
+        <div className="flex flex-col gap-3 border-t border-outline-variant pt-4">
+          <div>
+            <p className="text-label-md">Add to Brand</p>
+            <p className="text-body-sm text-on-surface-variant">
+              Choose the brand this color belongs to. It appears in that brand on the website as soon as you save, with the brand&apos;s lens details (diameter,
+              duration…) copied from its other colors.
+            </p>
+          </div>
+          {inBrands.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-body-sm text-on-surface-variant">Already in:</span>
+              {inBrands.map((b) => (
+                <span key={b} className="px-2 py-0.5 bg-surface-container text-on-primary-container border border-outline rounded-sm text-label-sm">{b}</span>
+              ))}
+            </div>
+          )}
+          {links.map((l) => {
+            const lens = !l.brand || isLensBrand(l.brand);
+            return (
+              <div key={l.key} className="grid grid-cols-2 sm:grid-cols-[1fr_7rem_5.5rem_4.5rem_auto] gap-2 items-end border border-outline-variant rounded-sm p-3 sm:border-0 sm:p-0">
+                <label className="col-span-2 sm:col-span-1 flex flex-col gap-1">
+                  <span className="text-body-sm text-on-surface-variant">Brand</span>
+                  <select value={l.brand} onChange={(e) => pickBrand(l.key, e.target.value)} className={field}>
+                    <option value="">Choose a brand…</option>
+                    {brands.map((b) => (
+                      <option key={b.brand} value={b.brand} disabled={inBrands.includes(b.brand) || links.some((x) => x.key !== l.key && x.brand === b.brand)}>
+                        {b.brand}
+                        {inBrands.includes(b.brand) ? ' (already in)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-body-sm text-on-surface-variant">Color family</span>
+                  <select value={l.color} onChange={(e) => setRow(l.key, { color: e.target.value })} className={field}>
+                    {!lens && <option value="">None</option>}
+                    {lens && !l.color && <option value="">Choose…</option>}
+                    {COLOR_FAMILIES.map((c) => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-body-sm text-on-surface-variant">Price (EGP)</span>
+                  <input type="number" min={1} value={l.price} onChange={(e) => setRow(l.key, { price: e.target.value })} className={`${field} tabular-nums`} />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-body-sm text-on-surface-variant">Stock</span>
+                  <input type="number" min={0} value={l.stock} onChange={(e) => setRow(l.key, { stock: e.target.value })} className={`${field} tabular-nums`} />
+                </label>
+                <button type="button" aria-label="Remove row" onClick={() => setLinks((ls) => ls.filter((x) => x.key !== l.key))} className="h-[38px] px-2 text-on-surface-variant hover:text-error justify-self-end">
+                  <Icon name="close" />
+                </button>
+              </div>
+            );
+          })}
+          <button type="button" onClick={() => setLinks((ls) => [...ls, newRow()])} className="self-start inline-flex items-center gap-1.5 text-label-md text-primary hover:underline">
+            <Icon name="add" className="text-body-md" />
+            {links.length ? 'Add to another brand' : 'Add to a brand'}
+          </button>
+        </div>
         {err && <p className="text-body-sm text-error">{err}</p>}
         <div className="flex justify-end gap-3 pt-3 border-t border-outline-variant">
           <button type="button" onClick={() => setEditing(null)} className="px-4 py-2 border border-outline-variant rounded-sm text-label-md uppercase">Cancel</button>
@@ -132,9 +211,21 @@ export function ShadesAdmin({ shades, openNew }: { shades: Shade[]; openNew: boo
             disabled={busy || uploading}
             onClick={() =>
               start(async () => {
-                const res = await saveShade({ id: editing && editing !== 'new' ? editing.id : undefined, name, description: desc, image });
+                const chosen = links.filter((l) => l.brand);
+                for (const l of chosen) {
+                  if (isLensBrand(l.brand) && !l.color) return setErr(`Choose a color family for ${l.brand} (used by Shop by Color).`);
+                  if (!/^\d+$/.test(l.price.trim()) || Number(l.price) < 1) return setErr(`Enter the price for ${l.brand}.`);
+                  if (!/^\d+$/.test(l.stock.trim())) return setErr('Stock must be a whole number (0 or more).');
+                }
+                const res = await saveShade({
+                  id: editing && editing !== 'new' ? editing.id : undefined,
+                  name,
+                  description: desc,
+                  image,
+                  brands: chosen.map((l) => ({ brand: l.brand, color: l.color as never, price: Number(l.price), stock: Number(l.stock) })),
+                });
                 if (!res.ok) return setErr(res.error);
-                setToast({ text: 'Shade saved.', tone: 'ok' });
+                setToast({ text: chosen.length ? `Shade saved and added to ${chosen.map((l) => l.brand).join(', ')}.` : 'Shade saved.', tone: 'ok' });
                 setEditing(null);
                 router.refresh();
               })

@@ -57,7 +57,16 @@ export function ProductCard({ product: p, action, showShadeCount = false }: Prop
       <footer className="px-4 pb-4 pt-2 flex gap-2">
         {action === 'quick-add' && !soldOut && p.firstVariantId ? (
           <QuickAddButton
-            item={{ slug: p.slug, name: p.name, brand: p.brand, shade: p.firstShade ?? '', price: p.price }}
+            item={{
+              variantId: p.firstVariantId,
+              productId: p.id,
+              slug: p.slug,
+              name: p.name,
+              brand: p.brand,
+              shade: p.firstShade ?? '',
+              price: p.price,
+              img: p.firstShadeImage || p.image,
+            }}
           />
         ) : (
           <Link

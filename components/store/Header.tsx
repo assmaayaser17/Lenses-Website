@@ -2,10 +2,11 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import { IMG } from '@/lib/images';
 import { WHATSAPP_NUMBER } from '@/lib/whatsapp';
+import { useCart } from './CartProvider';
 import { SocialIconRow } from './SocialIcons';
 
 const NAV = [
@@ -23,7 +24,7 @@ export function Brand({ className = '' }: { className?: string }) {
   return (
     <Link href="/" className={`inline-flex items-center shrink-0 ${className}`}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={IMG.logoWordmark} alt="Lenses Shama" width={1103} height={184} className="h-9 sm:h-11 md:h-12 lg:h-9 xl:h-14 w-auto shrink-0" />
+      <img src={IMG.logoWordmark} alt="Lenses Shama" width={1103} height={184} className="h-8 min-[380px]:h-9 sm:h-11 md:h-12 lg:h-9 xl:h-14 w-auto shrink-0" />
     </Link>
   );
 }
@@ -86,7 +87,7 @@ export function StoreHeader() {
 
   return (
     <header className="sticky top-0 z-40 bg-surface border-b border-outline-variant">
-      <div className="max-w-[1280px] mx-auto px-4 md:px-8 h-20 md:h-24 flex items-center justify-between gap-4">
+      <div className="max-w-[1280px] mx-auto px-4 md:px-8 h-20 md:h-24 flex items-center justify-between gap-2 sm:gap-4">
         <button
           type="button"
           aria-label="Open menu"
@@ -121,14 +122,14 @@ export function StoreHeader() {
           >
             <Icon name="search" className="text-title-md" />
           </button>
-          {/* No cart: orders go straight to WhatsApp, so the bag/checkout icons became a chat shortcut. */}
+          <BagLink />
           {WHATSAPP_NUMBER && (
             <a
               href={`https://wa.me/${WHATSAPP_NUMBER}`}
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Chat with us on WhatsApp"
-              className="inline-flex items-center justify-center w-10 h-10 text-on-surface hover:text-primary rounded-sm transition-colors duration-state-change"
+              className="hidden sm:inline-flex items-center justify-center w-10 h-10 text-on-surface hover:text-primary rounded-sm transition-colors duration-state-change"
             >
               <Icon name="chat" className="text-title-md" />
             </a>
@@ -154,9 +155,45 @@ export function StoreHeader() {
               {n.label}
             </Link>
           ))}
+          {WHATSAPP_NUMBER && (
+            <a href={`https://wa.me/${WHATSAPP_NUMBER}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 text-body-lg text-on-surface">
+              <Icon name="chat" className="text-title-md" />
+              Chat with us on WhatsApp
+            </a>
+          )}
           <SocialIconRow className="pt-3 border-t border-outline-variant" />
         </div>
       )}
     </header>
+  );
+}
+
+/** Bag icon with the item count written beside it; the bag is sent to us on WhatsApp in one message. */
+function BagLink() {
+  const { ready, count } = useCart();
+  // The count lives in this browser's storage, so it is only shown after hydration (the server can't know it).
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  const shown = mounted && ready && count > 0;
+  return (
+    <Link
+      href="/cart"
+      aria-label={shown ? `Your bag, ${count} item${count === 1 ? '' : 's'}` : 'Your bag'}
+      className="inline-flex items-center gap-1 h-10 px-2 text-on-surface hover:text-primary rounded-sm transition-colors duration-state-change"
+    >
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M5.5 7.5h13l-1 12.25a1.5 1.5 0 0 1-1.5 1.25H8a1.5 1.5 0 0 1-1.5-1.25z" />
+        <path d="M9 10V6.5a3 3 0 0 1 6 0V10" />
+      </svg>
+      {shown && (
+        <span
+          aria-hidden="true"
+          className="inline-flex items-center justify-center min-w-[20px] h-[20px] px-1.5 rounded-full bg-[#1f9d55] text-white text-[11px] font-semibold leading-none tabular-nums"
+          style={{ fontFamily: 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif' }}
+        >
+          {count > 99 ? '99+' : count}
+        </span>
+      )}
+    </Link>
   );
 }

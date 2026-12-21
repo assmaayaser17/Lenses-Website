@@ -12,9 +12,11 @@ export const useAdminShell = () => useContext(Ctx);
 
 const NAV = [
   { href: '/admin', label: 'Overview', icon: 'dashboard', match: (p: string) => p === '/admin' },
+  { href: '/admin/brands', label: 'Brands', icon: 'sell', match: (p: string) => p.startsWith('/admin/brands') },
   { href: '/admin/products', label: 'Products', icon: 'inventory_2', match: (p: string) => p.startsWith('/admin/products') },
   { href: '/admin/collections', label: 'Collections', icon: 'auto_awesome_mosaic', match: (p: string) => p.startsWith('/admin/collections') },
   { href: '/admin/shades', label: 'Lens Shades', icon: 'visibility', match: (p: string) => p.startsWith('/admin/shades') },
+  { href: '/admin/extras', label: 'Makeup & Cases', icon: 'brush', match: (p: string) => p.startsWith('/admin/extras') },
   { href: '/admin/orders', label: 'Orders', icon: 'receipt_long', match: (p: string) => p.startsWith('/admin/orders') },
 ];
 
@@ -28,18 +30,13 @@ export function AdminShell({ children, admin }: { children: React.ReactNode; adm
       <aside
         className={`${open ? 'flex' : 'hidden'} fixed inset-y-0 left-0 z-50 lg:static lg:flex flex-col w-64 shrink-0 bg-surface-container-lowest border-r border-outline-variant min-h-screen`}
       >
-        <div className="h-20 px-5 border-b border-outline-variant flex items-center justify-between gap-2">
-          <Link href="/admin" className="flex items-center gap-3 min-w-0">
-            <span className="w-10 h-10 rounded-full overflow-hidden border border-outline bg-surface-container shrink-0">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={IMG.emblem} alt="Lenses Shama emblem" className="w-full h-full object-cover object-top" />
-            </span>
-            <div className="min-w-0">
-              <span className="block font-headline text-headline-sm text-on-surface leading-tight truncate">Lenses Shama</span>
-              <span className="block text-label-sm uppercase tracking-wider text-primary">Catalog Manager</span>
-            </div>
+        <div className="relative px-4 pt-4 pb-3 border-b border-outline-variant">
+          <Link href="/admin" className="flex flex-col items-center gap-2">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={IMG.adminLogoWide} alt="Lenses Shama" width={600} height={320} className="w-full h-auto rounded-sm" />
+            <span className="text-label-sm uppercase tracking-widest text-primary">Catalog Manager</span>
           </Link>
-          <button type="button" aria-label="Close sidebar" onClick={() => setOpen(false)} className="lg:hidden inline-flex items-center justify-center w-8 h-8 text-on-surface-variant hover:text-primary rounded-sm">
+          <button type="button" aria-label="Close sidebar" onClick={() => setOpen(false)} className="lg:hidden absolute top-2 right-2 inline-flex items-center justify-center w-8 h-8 bg-surface-container-lowest/80 text-on-surface-variant hover:text-primary rounded-full">
             <Icon name="close" className="text-title-md" />
           </button>
         </div>

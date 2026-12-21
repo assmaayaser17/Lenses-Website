@@ -3,7 +3,6 @@
 import Link from 'next/link';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
-import { calcShipping } from '@/lib/config';
 
 export type CartItem = {
   variantId: number;
@@ -25,8 +24,6 @@ type CartCtx = {
   items: CartItem[];
   count: number;
   subtotal: number;
-  shipping: number;
-  total: number;
   addItem: (item: Omit<CartItem, 'qty'>, qty?: number, opts?: { silent?: boolean }) => void;
   setQty: (variantId: number, qty: number) => void;
   removeItem: (variantId: number) => void;
@@ -126,14 +123,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<CartCtx>(() => {
     const payable = items.filter((i) => !i.unavailable);
     const subtotal = payable.reduce((s, i) => s + i.price * i.qty, 0);
-    const shipping = items.length ? calcShipping(subtotal) : 0;
     return {
       ready,
       items,
       count: items.reduce((s, i) => s + i.qty, 0),
       subtotal,
-      shipping,
-      total: subtotal + shipping,
       addItem,
       setQty,
       removeItem,

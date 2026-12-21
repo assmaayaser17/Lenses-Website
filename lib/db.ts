@@ -81,6 +81,7 @@ CREATE TABLE IF NOT EXISTS orders (
   subtotal INTEGER NOT NULL,
   shipping INTEGER NOT NULL,
   total INTEGER NOT NULL,
+  notes TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS order_items (
@@ -110,6 +111,13 @@ CREATE INDEX IF NOT EXISTS idx_products_collection ON products(collection_id);
 CREATE INDEX IF NOT EXISTS idx_variants_product ON variants(product_id);
 CREATE INDEX IF NOT EXISTS idx_variants_shade ON variants(shade_id);
 CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items(order_id);
+CREATE TABLE IF NOT EXISTS brands (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE,
+  description TEXT NOT NULL DEFAULT '',
+  image TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 CREATE TABLE IF NOT EXISTS uploads (
   name TEXT PRIMARY KEY,
   mime TEXT NOT NULL,
@@ -184,6 +192,12 @@ async function open(): Promise<Db> {
   // lightweight migrations for databases created before a column existed
   const cols = (await client.execute('PRAGMA table_info(products)')).rows.map((r) => String(r.name));
   for (const c of ['vision', 'effect']) if (!cols.includes(c)) await client.execute(`ALTER TABLE products ADD COLUMN ${c} TEXT NOT NULL DEFAULT ''`);
+  const orderCols = (await client.execute('PRAGMA table_info(orders)')).rows.map((r) => String(r.name));
+  if (!orderCols.includes('notes')) await client.execute("ALTER TABLE orders ADD COLUMN notes TEXT NOT NULL DEFAULT ''");
+  // every lens brand used by a product gets a row in brands (makeup & accessories have their own admin page)
+  await client.execute(
+    "INSERT OR IGNORE INTO brands (name) SELECT DISTINCT brand FROM products WHERE brand != '' AND brand NOT IN ('Makeup', 'Accessories')",
+  );
   return wrap(client, client);
 }
 

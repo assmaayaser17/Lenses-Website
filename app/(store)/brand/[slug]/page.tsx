@@ -42,6 +42,7 @@ export default async function BrandPage({ params }: { params: Promise<{ slug: st
             {prices.length === 1 ? ` • ${fmtEGP(prices[0])}` : ` • from ${fmtEGP(Math.min(...prices))}`}
             {duration.length ? ` • ${duration.join(' & ')}` : ''}
           </p>
+          {brand.description && <p className="text-body-md text-charcoal max-w-prose pt-1">{brand.description}</p>}
         </header>
 
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-6">

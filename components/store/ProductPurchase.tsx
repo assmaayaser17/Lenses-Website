@@ -7,7 +7,8 @@ import { Icon } from '@/components/ui/Icon';
 import { ACCESSORIES, fmtEGP, isLensBrand } from '@/lib/config';
 import { slugify } from '@/lib/slug';
 import type { ProductDetail } from '@/lib/queries';
-import { WhatsAppOrderButton } from './WhatsAppOrderButton';
+import { useRouter } from 'next/navigation';
+import { useCart } from './CartProvider';
 
 export function ProductPurchase({ product, initialVariantId }: { product: ProductDetail; initialVariantId?: number }) {
   const productOut = product.status !== 'Active';
@@ -19,10 +20,19 @@ export function ProductPurchase({ product, initialVariantId }: { product: Produc
   const [idx, setIdx] = useState(wanted >= 0 ? wanted : Math.max(0, firstSellable));
   const [qty, setQty] = useState(1);
   const [mainImg, setMainImg] = useState<string | null>(null);
+  const { addItem } = useCart();
+  const router = useRouter();
 
   const variant = product.variants[idx];
   const canBuy = !!variant && variant.available && !productOut;
   const maxQty = variant ? Math.max(1, variant.stock) : 1;
+  const add = (silent = false) =>
+    variant &&
+    addItem(
+      { variantId: variant.id, productId: product.id, slug: product.slug, name: product.name, brand: product.brand, shade: variant.shadeName, price: product.price, img: variant.image || product.image },
+      qty,
+      { silent },
+    );
 
   const gallery = [
     ...product.variants.map((v) => ({ src: v.image, alt: `${v.shadeName} eye view` })),
@@ -146,20 +156,37 @@ export function ProductPurchase({ product, initialVariantId }: { product: Produc
             </div>
           </div>
 
-          <div className="pt-2">
-            <WhatsAppOrderButton
-              item={{ slug: product.slug, name: product.name, brand: product.brand, shade: variant?.shadeName, price: product.price }}
-              qty={qty}
+          <div className="pt-2 flex flex-col sm:flex-row gap-3">
+            <button
+              type="button"
               disabled={!canBuy}
-            />
+              onClick={() => add()}
+              className="flex-1 inline-flex items-center justify-center gap-2.5 px-6 py-3.5 text-label-lg uppercase tracking-wider bg-primary text-on-primary rounded-sm border border-primary hover:bg-charcoal hover:border-charcoal transition-colors disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-primary disabled:hover:border-primary"
+            >
+              <Icon name="shopping_bag" className="text-body-lg" />
+              <span>{canBuy ? 'Add to Bag' : 'Sold Out'}</span>
+            </button>
+            {canBuy && (
+              <button
+                type="button"
+                onClick={() => {
+                  add(true);
+                  router.push('/cart');
+                }}
+                className="flex-1 inline-flex items-center justify-center gap-2.5 px-6 py-3.5 text-label-lg uppercase tracking-wider bg-surface text-on-surface rounded-sm border border-charcoal hover:bg-charcoal hover:text-on-primary transition-colors"
+              >
+                <Icon name="chat" className="text-body-lg" />
+                <span>Order Now on WhatsApp</span>
+              </button>
+            )}
           </div>
 
           <div className="bg-surface-container-low border border-outline-variant p-4 rounded-sm flex flex-col gap-2 text-body-sm text-on-surface-variant">
             <p className="flex items-center gap-2">
-              <Icon name="local_shipping" className="text-body-lg text-primary" /> Cairo &amp; Giza delivery in 1–2 business days; other governorates 2–4 days.
+              <Icon name="local_shipping" className="text-body-lg text-primary" /> Delivery all over Egypt: Cairo &amp; Giza 100 EGP · Alexandria 110 · Delta &amp; Canal 120 · Upper Egypt &amp; Red Sea 130.
             </p>
             <p className="flex items-center gap-2">
-              <Icon name="chat" className="text-body-lg text-primary" /> Order on WhatsApp — we confirm your order and arrange payment with you directly.
+              <Icon name="chat" className="text-body-lg text-primary" /> Add as many shades as you like — your whole bag is sent to us on WhatsApp in one message.
             </p>
           </div>
         </div>

@@ -48,6 +48,8 @@ export type Shade = {
   image: string;
   active: boolean;
   products: string[];
+  productIds: number[];
+  brands: string[];
 };
 
 export type Variant = {
@@ -91,11 +93,13 @@ export type OrderRow = {
   subtotal: number;
   shipping: number;
   total: number;
+  notes: string;
   createdAt: string;
   itemCount: number;
 };
 export type OrderItemRow = {
   id: number;
+  variant_id: number | null;
   name: string;
   brand: string;
   shade: string;
@@ -241,10 +245,14 @@ export async function listShades(): Promise<Shade[]> {
   const [rows, assigned] = await Promise.all([
     db.prepare('SELECT * FROM shades ORDER BY id').all(),
     db
-      .prepare(`SELECT v.shade_id, p.name, (v.available = 1 AND v.stock > 0) AS sellable FROM variants v JOIN products p ON p.id = v.product_id ORDER BY p.id`)
+      .prepare(`SELECT v.shade_id, p.id AS product_id, p.name, p.brand, (v.available = 1 AND v.stock > 0) AS sellable FROM variants v JOIN products p ON p.id = v.product_id ORDER BY p.id`)
       .all(),
   ]);
-  return rows.map((r) => ({
+  const nonLensOnly = (id: number) => {
+    const bs = assigned.filter((a) => a.shade_id === id).map((a) => a.brand as string);
+    return bs.length > 0 && bs.every((b) => !isLensBrand(b));
+  };
+  return rows.filter((r) => !nonLensOnly(r.id)).map((r) => ({
     id: r.id,
     name: r.name,
     description: r.description,
@@ -252,6 +260,8 @@ export async function listShades(): Promise<Shade[]> {
     // A shade counts as "inactive" when it is assigned to products but none of those variants can be sold.
     active: !assigned.some((a) => a.shade_id === r.id) || assigned.some((a) => a.shade_id === r.id && a.sellable),
     products: assigned.filter((a) => a.shade_id === r.id).map((a) => a.name),
+    productIds: assigned.filter((a) => a.shade_id === r.id).map((a) => a.product_id),
+    brands: [...new Set(assigned.filter((a) => a.shade_id === r.id).map((a) => a.brand as string))],
   }));
 }
 
@@ -338,7 +348,107 @@ export async function listBrands(): Promise<string[]> {
 /* ----------------------------------------------------------------- brands */
 export type BrandSummary = { name: string; slug: string; image: string; lensCount: number; colorCount: number; minPrice: number };
 
+/* ------------------------------------------------- makeup & lens cases */
+export type ExtraItem = {
+  id: number;
+  slug: string;
+  category: 'Makeup' | 'Accessories';
+  name: string;
+  variantLabel: string;
+  description: string;
+  price: number;
+  origPrice: number | null;
+  image: string;
+  images: string[];
+  status: ProductStatus;
+  stock: number;
+  available: boolean;
+};
+
+/** Makeup and lens-case items for their own admin page (each is a product with one stock line). */
+export async function listExtras(): Promise<ExtraItem[]> {
+  const db = await getDb();
+  const rows = await db
+    .prepare(
+      `SELECT p.*, s.name AS shade, v.stock, v.available
+       FROM products p LEFT JOIN variants v ON v.id = (SELECT id FROM variants WHERE product_id = p.id ORDER BY id LIMIT 1)
+       LEFT JOIN shades s ON s.id = v.shade_id
+       WHERE p.brand IN (?, ?) ORDER BY p.brand DESC, p.id DESC`,
+    )
+    .all(MAKEUP, ACCESSORIES);
+  const imgs = await db.prepare('SELECT product_id, url FROM product_images ORDER BY sort, id').all<{ product_id: number; url: string }>();
+  return rows.map((r) => ({
+    id: r.id,
+    slug: r.slug,
+    category: r.brand,
+    name: r.name,
+    variantLabel: r.shade && r.shade !== r.name ? r.shade : '',
+    description: r.description,
+    price: r.price,
+    origPrice: r.orig_price ?? null,
+    image: r.image,
+    images: imgs.filter((i) => i.product_id === r.id).map((i) => i.url),
+    status: r.status,
+    stock: r.stock ?? 0,
+    available: !!r.available && (r.stock ?? 0) > 0,
+  }));
+}
+
+/** Each lens brand with the price and color family of its latest color, used to pre-fill a new shade. */
+export async function listBrandDefaults(): Promise<{ brand: string; price: number | null; color: string }[]> {
+  const db = await getDb();
+  return db
+    .prepare(
+      `SELECT b.name AS brand,
+              (SELECT price FROM products p WHERE p.brand = b.name ORDER BY (status = 'Draft'), id DESC LIMIT 1) AS price,
+              COALESCE((SELECT color FROM products p WHERE p.brand = b.name ORDER BY (status = 'Draft'), id DESC LIMIT 1), '') AS color
+       FROM brands b ORDER BY b.name`,
+    )
+    .all<{ brand: string; price: number | null; color: string }>();
+}
+
+export type AdminBrand = { id: number; name: string; slug: string; description: string; image: string; cover: string; productCount: number; activeCount: number; minPrice: number | null };
+
+/** Lens brands for the admin Brands page, with how many colors each has. */
+export async function listAdminBrands(): Promise<AdminBrand[]> {
+  const db = await getDb();
+  const rows = await db
+    .prepare(
+      `SELECT b.*,
+              (SELECT COUNT(*) FROM products p WHERE p.brand = b.name) AS product_count,
+              (SELECT COUNT(*) FROM products p WHERE p.brand = b.name AND p.status = 'Active') AS active_count,
+              (SELECT MIN(price) FROM products p WHERE p.brand = b.name AND p.status != 'Draft') AS min_price,
+              (SELECT image FROM products p WHERE p.brand = b.name AND p.image != '' ORDER BY (status = 'Draft'), id DESC LIMIT 1) AS product_image
+       FROM brands b ORDER BY b.name`,
+    )
+    .all();
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    slug: slugify(r.name),
+    description: r.description,
+    image: r.image,
+    cover: r.image || r.product_image || '',
+    productCount: r.product_count,
+    activeCount: r.active_count,
+    minPrice: r.min_price ?? null,
+  }));
+}
+
+/** Brand names for the product form's brand picker. */
+export async function listBrandNames(): Promise<string[]> {
+  const db = await getDb();
+  return (await db.prepare('SELECT name FROM brands ORDER BY name').all<{ name: string }>()).map((r) => r.name);
+}
+
+async function brandInfo(): Promise<Map<string, { image: string; description: string }>> {
+  const db = await getDb();
+  const rows = await db.prepare('SELECT name, image, description FROM brands').all<{ name: string; image: string; description: string }>();
+  return new Map(rows.map((r) => [r.name, r]));
+}
+
 export async function listBrandSummaries(): Promise<BrandSummary[]> {
+  const info = await brandInfo();
   const byBrand = new Map<string, ProductCard[]>();
   for (const p of await listStoreProducts()) {
     if (!p.brand || !isLensBrand(p.brand)) continue;
@@ -348,7 +458,7 @@ export async function listBrandSummaries(): Promise<BrandSummary[]> {
     .map(([name, ps]) => ({
       name,
       slug: slugify(name),
-      image: ps[0].image,
+      image: info.get(name)?.image || ps[0].image,
       lensCount: ps.length,
       colorCount: ps.reduce((n, p) => n + p.totalShades, 0),
       minPrice: Math.min(...ps.map((p) => p.price)),
@@ -357,11 +467,11 @@ export async function listBrandSummaries(): Promise<BrandSummary[]> {
 }
 
 /** Every lens of a brand with all of its colors (variants), for the brand page. */
-export async function getBrandCatalog(slug: string): Promise<{ name: string; slug: string; products: ProductDetail[] } | null> {
+export async function getBrandCatalog(slug: string): Promise<{ name: string; slug: string; description: string; products: ProductDetail[] } | null> {
   const list = (await listStoreProducts()).filter((p) => p.brand && slugify(p.brand) === slug);
   if (!list.length) return null;
   const products = (await Promise.all(list.map((p) => getProductById(p.id)))).filter((p): p is ProductDetail => !!p);
-  return { name: list[0].brand, slug, products };
+  return { name: list[0].brand, slug, description: (await brandInfo()).get(list[0].brand)?.description ?? '', products };
 }
 
 /* ----------------------------------------------------------------- orders */
@@ -389,6 +499,20 @@ export async function getOrder(id: number): Promise<(OrderRow & { items: OrderIt
   return { ...mapOrder(r), items };
 }
 
+export type OrderableVariant = { id: number; name: string; brand: string; shade: string; price: number; stock: number; image: string };
+
+/** Every product shade, for adding items to an order from the admin panel. */
+export async function listOrderableVariants(): Promise<OrderableVariant[]> {
+  const db = await getDb();
+  return db
+    .prepare(
+      `SELECT v.id, p.name, p.brand, s.name AS shade, p.price, v.stock, s.image
+       FROM variants v JOIN products p ON p.id = v.product_id JOIN shades s ON s.id = v.shade_id
+       WHERE p.status != 'Draft' ORDER BY p.brand, p.name, s.name`,
+    )
+    .all<OrderableVariant>();
+}
+
 function mapOrder(r: Row): OrderRow {
   return {
     id: r.id,
@@ -403,6 +527,7 @@ function mapOrder(r: Row): OrderRow {
     subtotal: r.subtotal,
     shipping: r.shipping,
     total: r.total,
+    notes: r.notes ?? '',
     createdAt: r.created_at,
     itemCount: r.item_count,
   };

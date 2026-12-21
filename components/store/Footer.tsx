@@ -9,7 +9,7 @@ export function AnnouncementBar() {
     <div className="bg-surface-container text-on-primary-container border-b border-outline-variant">
       <div className="max-w-[1280px] mx-auto px-4 md:px-8 py-2 text-center">
         <p className="text-body-sm tracking-wide">
-          Complimentary Cairo &amp; Giza delivery on orders over 1,200 EGP • Order easily on WhatsApp
+          Delivery all over Egypt • Order easily on WhatsApp
         </p>
       </div>
     </div>

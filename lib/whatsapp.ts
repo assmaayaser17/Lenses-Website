@@ -1,6 +1,6 @@
 import { fmtEGP, SITE } from './config';
 
-/** Digits only, country code first (wa.me format). Empty until the shop's number is added in lib/config.ts. */
+/** Digits only, country code first (wa.me format). */
 export const WHATSAPP_NUMBER = (process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || SITE.whatsapp).replace(/\D/g, '');
 
 export function whatsappLink(text: string): string | null {
@@ -8,40 +8,22 @@ export function whatsappLink(text: string): string | null {
 }
 
 type Line = { name: string; brand: string; shade: string; qty: number; price: number };
-type Customer = { name: string; phone: string; city: string; district: string; address: string };
-type Totals = { number: string; subtotal: number; shipping: number; total: number };
+type Order = { number: string; zone: string; subtotal: number; shipping: number; total: number; lines: Line[] };
 
-/** The ready-made message the customer sends us: order number, every item, totals and delivery details. */
-export function orderMessage(order: Totals, lines: Line[], c: Customer): string {
-  const items = lines.map((l) => {
+/** The ready-made message the customer sends us: order number, every item, delivery and total. */
+export function orderMessage(o: Order): string {
+  const items = o.lines.map((l) => {
     const what = l.shade && l.shade !== l.name ? `${l.name} – ${l.shade}` : l.name;
     return `• ${what}${l.brand ? ` (${l.brand})` : ''} × ${l.qty} = ${fmtEGP(l.price * l.qty)}`;
   });
   return [
     `Hello ${SITE.name}! I'd like to place an order 🛍️`,
-    `Order: ${order.number}`,
+    `Order: ${o.number}`,
     '',
     ...items,
     '',
-    `Subtotal: ${fmtEGP(order.subtotal)}`,
-    `Delivery: ${order.shipping === 0 ? 'Free' : fmtEGP(order.shipping)}`,
-    `Total: ${fmtEGP(order.total)}`,
-    '',
-    `Name: ${c.name}`,
-    `Phone: ${c.phone}`,
-    `City: ${c.city} – ${c.district}`,
-    `Address: ${c.address}`,
-  ].join('\n');
-}
-
-/** Message for ordering one item straight from its page or card. */
-export function productMessage(p: { name: string; brand: string; shade?: string; qty: number; price: number; url: string }): string {
-  const what = p.shade && p.shade !== p.name ? `${p.name} – ${p.shade}` : p.name;
-  return [
-    `Hello ${SITE.name}! I'd like to order 🛍️`,
-    '',
-    `• ${what}${p.brand ? ` (${p.brand})` : ''} × ${p.qty} = ${fmtEGP(p.price * p.qty)}`,
-    '',
-    p.url,
+    `Subtotal: ${fmtEGP(o.subtotal)}`,
+    `Delivery (${o.zone}): ${fmtEGP(o.shipping)}`,
+    `Total: ${fmtEGP(o.total)}`,
   ].join('\n');
 }
