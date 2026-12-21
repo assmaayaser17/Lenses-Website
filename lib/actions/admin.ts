@@ -34,7 +34,7 @@ const imageUrl = z
   .string()
   .trim()
   .max(1000)
-  .refine((s) => s === '' || /^\/(uploads|images)\/[\w.\-]+$/.test(s) || /^https:\/\//.test(s), 'Invalid image address');
+  .refine((s) => s === '' || (/^\/(uploads|images)(\/[\w.\-]+)+$/.test(s) && !s.includes('..')) || /^https:\/\//.test(s), 'Invalid image address');
 
 const now = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
 async function touch(productId: number, note: string) {
