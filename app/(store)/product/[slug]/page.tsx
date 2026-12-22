@@ -66,12 +66,6 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
                   All photographs on @lenses_shama are taken on natural dark brown eyes in daylight so you can see the true coverage before ordering.
                 </p>
               </details>
-              <details className="border border-outline-variant bg-surface-container-lowest p-4 rounded-sm">
-                <summary className="text-title-md text-on-surface cursor-pointer">What is included in my order?</summary>
-                <p className="text-body-md text-on-surface-variant pt-2">
-                  Each box includes one pair (2 lenses) of your selected shade along with a complimentary travel lens case.
-                </p>
-              </details>
             </div>
           </div>
         </section>
