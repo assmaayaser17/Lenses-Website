@@ -186,6 +186,9 @@ export function ProductPurchase({ product, initialVariantId }: { product: Produc
               <Icon name="local_shipping" className="text-body-lg text-primary" /> Delivery all over Egypt: Cairo &amp; Giza 100 EGP · Alexandria 110 · Delta &amp; Canal 120 · Upper Egypt &amp; Red Sea 130.
             </p>
             <p className="flex items-center gap-2">
+              <Icon name="schedule" className="text-body-lg text-primary" /> Delivery time: Cairo &amp; Giza 2–3 business days · Other governorates 3–5 business days.
+            </p>
+            <p className="flex items-center gap-2">
               <Icon name="chat" className="text-body-lg text-primary" /> Add as many shades as you like — your whole bag is sent to us on WhatsApp in one message.
             </p>
           </div>
